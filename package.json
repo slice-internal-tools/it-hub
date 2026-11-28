@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run build:editor && vite build",
+    "build": "npm run build:editor && vite build && node bin/stamp-editor-assets.mjs",
     "build:editor": "vite build --config vite.editor.config.js",
     "watch:editor": "vite build --config vite.editor.config.js --watch",
     "preview": "vite preview"
