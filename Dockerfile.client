@@ -27,6 +27,10 @@ RUN npm install --no-audit --no-fund
 COPY index.html vite.config.js vite.editor.config.js tailwind.editor.config.js ./
 COPY src ./src
 COPY public ./public
+# Post-build step of `npm run build`: stamps the editor bundle's URLs in
+# dist/admin.html with a content hash so Cloudflare/browsers fetch each new
+# version (see bin/stamp-editor-assets.mjs).
+COPY bin/stamp-editor-assets.mjs ./bin/stamp-editor-assets.mjs
 
 ARG VITE_BASE_PATH=/portal/
 ENV VITE_BASE_PATH=$VITE_BASE_PATH
