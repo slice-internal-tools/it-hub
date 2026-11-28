@@ -10,7 +10,7 @@
 import React from 'react';
 import * as ReactDOM from 'react-dom';
 import { rankItems as rankCatalog, extractQueryTerms } from './catalogSearch.js';
-import { recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom } from './askRoute.js';
+import { refineMatch, recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom } from './askRoute.js';
 // Guide bodies authored in the admin's Lexical editor are stored as Lexical
 // EditorState JSON, not Markdown. The reader renders them natively rather than
 // converting — a Lexical→Markdown step would silently flatten tables, drop
@@ -16121,7 +16121,7 @@ function buildInstantRows({ text, catalog, guides, services }) {
   // A fault ("Zoom won't open") or help with something you have ("help with
   // Zoom", "cancel my Figma") is not a request — no "Request …" rows for it.
   if (!det.isProblem && !notARequest(q) && Array.isArray(catalog) && catalog.length) {
-    const m = matchCatalogItem(catalog, q);
+    const m = refineMatch(matchCatalogItem(catalog, q), { typing: true });
     // Always show the TOP-ranked match, even if a near-tie demoted it to 'likely'.
     // confidenceOf() only hands 'likely' to candidate[0] when a runner-up scores within
     // 120 of it — but the runner-up itself is never compared, so it keeps 'strong'. Gating
@@ -16144,7 +16144,7 @@ function buildInstantRows({ text, catalog, guides, services }) {
   if (det.isRequest && !rows.some((r) => r.kind === 'app')) {
     // Asked for something by name and the catalog has nothing like it: a
     // custom request is the way through — offered here, already filled in.
-    const anything = Array.isArray(catalog) && catalog.length && matchCatalogItem(catalog, q).candidates.length;
+    const anything = Array.isArray(catalog) && catalog.length && refineMatch(matchCatalogItem(catalog, q), { typing: true }).candidates.length;
     rows.push(anything ? { kind: 'browse', key: 'browse', label: q } : { kind: 'custom', key: 'custom', label: q });
   }
   // Row 0 is what Enter does. When Enter will open an app's request form
@@ -16718,7 +16718,7 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
 
   // What to put first. Computed from everything asked so far.
   const det = detectAccessRequest(fullText);
-  const appMatch = Array.isArray(catalog) && catalog.length ? matchCatalogItem(catalog, fullText) : { best: null, candidates: [], strong: false };
+  const appMatch = Array.isArray(catalog) && catalog.length ? refineMatch(matchCatalogItem(catalog, fullText)) : { best: null, candidates: [], strong: false };
   const wants = wantsSomething(fullText, det);
   // The apps to offer: a strong match alone; otherwise the solid ones (the top
   // 'likely' always, more of them when the words read as a request), max 3.
