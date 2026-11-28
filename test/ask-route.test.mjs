@@ -11,7 +11,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { routeAsk, guessTeam, recipientNameIn, justificationFrom, matchCatalogItem, soleMatch, wantsSomething } from '../src/askRoute.js';
+import { refineMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom, matchCatalogItem, soleMatch, wantsSomething } from '../src/askRoute.js';
 
 // Shaped like /api/catalog: the local seed items, plus tagged ones like the
 // real catalog has (aliases such as "excel" live in tags).
@@ -35,6 +35,9 @@ const CATALOG = [
   { id: 516, name: 'Employment verification letter', category_name: 'HR', request_count: 11 },
   { id: 517, name: 'Corporate card', category_name: 'Finance', request_count: 8 },
   { id: 512, name: 'MacBook Pro 14"', category_name: 'Hardware', request_count: 12 },
+  { id: 530, name: 'HiBob', category_name: 'HR', request_count: 9, description: 'Get access to or help with Hi Bob, our HR platform - time off, personal details, documents' },
+  { id: 531, name: 'Offboarding', category_name: 'Access', request_count: 5 },
+  { id: 532, name: 'Office 365', category_name: 'Productivity', request_count: 4 },
 ];
 const catalog = () => CATALOG.map((c) => ({ ...c })); // matchFromText memoises onto items
 
@@ -168,4 +171,19 @@ test('several people, emails, "me" and "my team" are all understood', async () =
   }
   assert.equal(recipientsIn('I need slack').group, false);
   assert.deepEqual(recipientsIn('headset for work so I can take calls').names, []);
+});
+
+test('a how-to question is answered, and "time off" names no app', () => {
+  // "How to request time off through HiBob" has a guide — it's a question, not a request form.
+  assert.equal(opens('How to request time off through HiBob'), null);
+  assert.equal(wantsSomething('How to request time off through HiBob'), false);
+  assert.equal(wantsSomething('how do I submit an expense report'), false);
+  assert.equal(opens('how do I get photoshop'), 'Adobe Creative Cloud'); // still asking FOR the app
+  // "off" is only the start of "Offboarding" / "Office" — not those apps.
+  const names = (text, opts) => refineMatch(matchCatalogItem(catalog(), text), opts).candidates.map((c) => c.name);
+  for (const n of ['Offboarding', 'Office 365']) assert.ok(!names('I need time off').includes(n), n);
+  assert.equal(opens('I need office 365'), 'Office 365');
+  assert.equal(opens('I need hibob access'), 'HiBob');
+  // While typing, a partial last word still suggests ("fig" → Figma).
+  assert.ok(names('i need fig', { typing: true }).includes('Figma'));
 });

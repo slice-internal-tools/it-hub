@@ -78,7 +78,7 @@ const WANTS_RE = /\b(need|needs|want|wanna|get|getting|request|install|licen[cs]
 // …and what looks like asking but isn't a new request: help using something
 // you already have, or getting rid of it. These get an answer, never a form —
 // "I need help with Zoom" must not open a Zoom request.
-const NOT_A_REQUEST = /\b(help (with|using|me with|me use)|how (do|can|should|to) (i |we )?(use|set ?up|configure|change|fix|connect|share|log ?in|sign ?in|turn|find|open)|cancel|remove|delete|revoke|uninstall|deactivate|close (my|the)|leave|stop|unsubscribe|transfer|refund|return|downgrade|problem|issue|question|wrong|missing|lost|stolen|broke|slow|update|password|forgot|reset|locked|blocked|not (showing|loading|syncing|receiving|getting)|anymore|no longer)\b/i;
+const NOT_A_REQUEST = /\b(help (with|using|me with|me use)|how (do|can|should|to|would) (i |we |you )?(use|set ?up|configure|change|fix|connect|share|log ?in|sign ?in|turn|find|open|request|submit|book|apply|take|check|see|view|file|claim|enter|track|update|cancel)|cancel|remove|delete|revoke|uninstall|deactivate|close (my|the)|leave|stop|unsubscribe|transfer|refund|return|downgrade|problem|issue|question|wrong|missing|lost|stolen|broke|slow|update|password|forgot|reset|locked|blocked|not (showing|loading|syncing|receiving|getting)|anymore|no longer)\b/i;
 function notARequest(text) { return NOT_A_REQUEST.test(String(text || '')); }
 function wantsSomething(text, det = detectAccessRequest(text)) {
   const t = String(text || '');
@@ -119,11 +119,30 @@ function soleMatch(m) {
   });
   return outdone ? m.best : null;
 }
+// A short word that is only the START of a longer word in an app's name is
+// not naming that app: "time off" must not find Offboarding or Office 365.
+// While someone is still typing, their last word is allowed to be partial
+// ("fig" → Figma); in a finished question it isn't.
+function shortPrefixOnly(c, terms, typingTerm) {
+  const hay = catalogText(c);
+  const words = hay.split(/[^a-z0-9]+/).filter(Boolean);
+  const hits = terms.filter((t) => hay.includes(t));
+  if (!hits.length) return false; // a typo match ("slak") — the scorer vouched for it
+  return hits.every((t) => t.length <= 3 && t !== typingTerm && !words.includes(t) && words.some((w) => w.startsWith(t)));
+}
+function refineMatch(m, { typing = false } = {}) {
+  if (!m || !m.candidates) return m;
+  const terms = m.terms || [];
+  const typingTerm = typing ? terms[terms.length - 1] : null;
+  const candidates = m.candidates.filter((c) => !shortPrefixOnly(c, terms, typingTerm));
+  const best = candidates[0] || null;
+  return { ...m, candidates, best, strong: !!best && best === m.best && m.strong };
+}
 function routeAsk(text, catalog) {
   const t = String(text || '').trim();
   const det = detectAccessRequest(t);
   if (!t || !wantsSomething(t, det) || extractTicketNumber(t) || !Array.isArray(catalog) || !catalog.length) return { kind: 'ask' };
-  const item = soleMatch(matchCatalogItem(catalog, t));
+  const item = soleMatch(refineMatch(matchCatalogItem(catalog, t)));
   return item ? { kind: 'item', item } : { kind: 'ask' };
 }
 
@@ -203,4 +222,4 @@ function justificationFrom(text, item, person) {
   return /[.!?]$/.test(s) ? s : s + '.';
 }
 
-export { recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom, catalogText };
+export { refineMatch, recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom, catalogText };
