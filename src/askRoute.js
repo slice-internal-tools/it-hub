@@ -147,12 +147,42 @@ const NOT_A_NAME = new Set(['me', 'my', 'myself', 'mine', 'the', 'a', 'an', 'our
   'it', 'its', 'all', 'everyone', 'everybody', 'someone', 'somebody', 'team', 'work', 'new', 'now', 'today', 'tomorrow', 'next', 'monday', 'tuesday',
   'wednesday', 'thursday', 'friday', 'weekend', 'week', 'month', 'starter', 'starters', 'project', 'client', 'clients', 'meeting', 'meetings', 'testing',
   'design', 'marketing', 'sales', 'finance', 'hr', 'it', 'access', 'some', 'one', 'two', 'both', 'free', 'home', 'office', 'remote', 'personal', 'business']);
-function recipientNameIn(text) {
-  // Every "for …", not just the first: "for the new project for Arben".
-  for (const m of String(text || '').matchAll(/\bfor\s+([A-Za-zÀ-ž][A-Za-zÀ-ž'’-]{1,30})(?:\s+([A-Z][A-Za-zÀ-ž'’-]{1,30}))?/g)) {
-    if (!NOT_A_NAME.has(m[1].toLowerCase())) return { first: m[1], last: m[2] || '' };
+// Everyone a request is for, from the words: "for Bojan Kolarovski", "for
+// Bojan, Arben and elira@slice.com", "for me and Arben". Only names are
+// guessed here — the caller checks each against the directory, adds the ones
+// that match exactly one person, and offers a pick-list for the rest.
+//   emails  — every email address in the text
+//   names   — [{ first, last }] from the "for …" part(s)
+//   me      — "me"/"myself" was one of them ("for me and Arben")
+//   group   — "for 3 people" / "for my team": for others, names to come
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*/g;
+const NAME_WORD = /^[A-Za-zÀ-ž][A-Za-zÀ-ž'’-]{0,30}$/;
+const LIST_END = /\b(?:to|so|because|since|by|please|pls|asap|today|tomorrow|starting|from|who|which|that|in|on|at|with|thanks|thank)\b/i;
+const GROUP_RE = /\bfor\s+(?:(?:\d+(?:\s*-\s*\d+)?|two|three|four|five|six|a few|a couple of|several|some|multiple|all)\s+)?(?:people|persons|colleagues|users|teammates|team mates|new (?:starters|hires|joiners)|of them|my team|our team|the team)\b/i;
+function recipientsIn(text) {
+  const t = String(text || '');
+  const emails = [...new Set((t.match(EMAIL_RE) || []).map((e) => e.toLowerCase()))];
+  const names = [];
+  let me = false;
+  // Each "for" starts its own list: "github for the new project for Arben".
+  const pieces = t.split(/\bfor\s+/i).slice(1);
+  for (const piece of pieces) {
+    const clause = piece.split(/[.!?\n]/)[0].replace(EMAIL_RE, ' ').split(LIST_END)[0];
+    for (const part of clause.split(/,|;|&|\+|\/|\band\b|\bor\b/i)) {
+      const words = part.trim().replace(/^(?:mr|ms|mrs|dr)\.?\s+/i, '').split(/\s+/).filter(Boolean);
+      if (!words.length || words.length > 3) continue;
+      const first = words[0].toLowerCase();
+      if (first === 'me' || first === 'myself') { if (words.length === 1) me = true; continue; }
+      if (NOT_A_NAME.has(first) || !words.every((w) => NAME_WORD.test(w)) || words[0].length < 2) continue;
+      if (!names.some((n) => n.first.toLowerCase() === first && n.last.toLowerCase() === words.slice(1).join(' ').toLowerCase())) {
+        names.push({ first: words[0], last: words.slice(1).join(' ') });
+      }
+    }
   }
-  return null;
+  return { emails, names: names.slice(0, 8), me, group: GROUP_RE.test(t) };
+}
+function recipientNameIn(text) {
+  return recipientsIn(text).names[0] || null;
 }
 // The words someone typed become the request's "Why do you need it?" — but
 // only when they say more than the app's name ("Figma to review the menu
@@ -163,12 +193,13 @@ function justificationFrom(text, item, person) {
   const known = new Set([
     ...extractQueryTerms(item.name || ''),
     ...extractQueryTerms((Array.isArray(item.tags) ? item.tags.join(' ') : String(item.tags || ''))),
-    ...(person ? extractQueryTerms(person.name || '') : []),
+    ...[].concat(person || []).flatMap((p) => extractQueryTerms(`${p.name || ''} ${p.email || ''}`)),
+    ...recipientsIn(t).names.flatMap((n) => extractQueryTerms(`${n.first} ${n.last}`)),
   ]);
-  const said = extractQueryTerms(t).filter((w) => !known.has(w) && !String(item.name || '').toLowerCase().includes(w));
+  const said = extractQueryTerms(t.replace(EMAIL_RE, ' ')).filter((w) => !known.has(w) && !String(item.name || '').toLowerCase().includes(w));
   if (said.length < 2) return '';
   const s = t.charAt(0).toUpperCase() + t.slice(1);
   return /[.!?]$/.test(s) ? s : s + '.';
 }
 
-export { notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom, catalogText };
+export { recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom, catalogText };

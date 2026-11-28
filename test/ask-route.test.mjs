@@ -145,3 +145,22 @@ test('a near-tie is settled only when one app explains strictly more of what was
   // The runner-up explains a word the leader doesn't: show both.
   assert.equal(opens('I need salesforce reporting'), null);
 });
+
+test('several people, emails, "me" and "my team" are all understood', async () => {
+  const { recipientsIn } = await import('../src/askRoute.js');
+  const r = recipientsIn('I need access to slack for Bojan Kolarovski');
+  assert.deepEqual(r.names, [{ first: 'Bojan', last: 'Kolarovski' }]);
+  assert.deepEqual(recipientsIn('i need a laptop for liridon selmani asap').names, [{ first: 'liridon', last: 'selmani' }]);
+  const many = recipientsIn('figma for Bojan, Arben Krasniqi and elira@slice.com please');
+  assert.deepEqual(many.names.map((n) => n.first), ['Bojan', 'Arben']);
+  assert.deepEqual(many.emails, ['elira@slice.com']);
+  assert.deepEqual(recipientsIn('slack for elira@local').emails, ['elira@local']);
+  const meToo = recipientsIn('zoom for me and Arben');
+  assert.equal(meToo.me, true);
+  assert.deepEqual(meToo.names.map((n) => n.first), ['Arben']);
+  for (const text of ['github access for 3 people', 'notion for my team', 'slack for a few new starters', 'jira for 2-3 people']) {
+    assert.equal(recipientsIn(text).group, true, text);
+  }
+  assert.equal(recipientsIn('I need slack').group, false);
+  assert.deepEqual(recipientsIn('headset for work so I can take calls').names, []);
+});
