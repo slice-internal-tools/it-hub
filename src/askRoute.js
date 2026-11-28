@@ -130,8 +130,9 @@ function routeAsk(text, catalog) {
 // Which team a free-text request or problem belongs to, for the team picker
 // on a custom request / report. Conservative: IT unless the words are
 // unmistakably HR's or Finance's.
-const HR_WORDS = /\b(payslips?|pay ?slip|payroll|salary|time off|vacation|holiday allowance|\bpto\b|sick (day|leave)|parental leave|maternity|paternity|benefits?|pension|employment (letter|verification)|contract of employment|hibob|bob profile)\b/i;
-const FIN_WORDS = /\b(expenses?|expense report|invoices?|reimburse\w*|card limit|corporate card|company card|purchase order|\bpo\b|vendor payment|cost cent(re|er)|budget approval)\b/i;
+// "hr" alone, but not as hours ("2 hr", "24hr").
+const HR_WORDS = /\b((?<!\d\s?)hr|human resources|people ?ops|people operations|payslips?|pay ?slip|payroll|salary|time off|vacation|holiday allowance|\bpto\b|sick (day|leave)|parental leave|maternity|paternity|benefits?|pension|employment (letter|verification)|contract of employment|hibob|bob profile)\b/i;
+const FIN_WORDS = /\b(finance|finance team|accounting|accounts payable|expenses?|expense report|invoices?|reimburse\w*|card limit|corporate card|company card|purchase order|\bpo\b|vendor payment|cost cent(re|er)|budget approval)\b/i;
 function guessTeam(text) {
   const t = String(text || '');
   const hr = HR_WORDS.test(t), fin = FIN_WORDS.test(t);
