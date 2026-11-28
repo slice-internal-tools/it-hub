@@ -112,6 +112,11 @@ test('custom requests and reports go to the team the words belong to', () => {
   assert.equal(guessTeam('please raise my card limit'), 'finance');
   assert.equal(guessTeam('who approves this invoice'), 'finance');
   assert.equal(guessTeam("zoom won't open"), 'it');
+  assert.equal(guessTeam('Who can help me with HR'), 'hr');
+  assert.equal(guessTeam('I need to talk to people ops'), 'hr');
+  assert.equal(guessTeam('my battery dies after 2 hr'), 'it');
+  assert.equal(guessTeam('2 payslips are missing'), 'hr');
+  assert.equal(guessTeam('question for the finance team'), 'finance');
   assert.equal(guessTeam('payroll invoice'), 'it'); // both? don't guess
   assert.equal(guessTeam(''), 'it');
 });
