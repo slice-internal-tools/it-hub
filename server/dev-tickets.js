@@ -414,6 +414,8 @@ for (const [ticketId, itemId] of [[90008, 502], [90004, 511], [90006, 504], [900
 const devPeople = [
   { id: 'u-jane', name: 'Jane Doe', email: 'jane.doe@local', title: 'Engineering Manager', manager_id: 'u-dana' },
   { id: 'u-arben', name: 'Arben Krasniqi', email: 'arben@local', title: 'Backend Engineer', manager_id: 'u-jane' },
+  // A second Arben, so "for Arben" in the Help box has to ask which one.
+  { id: 'u-arben2', name: 'Arben Hoxha', email: 'arben.hoxha@local', title: 'Sales Lead', manager_id: 'u-priya' },
   { id: 'u-elira', name: 'Elira Hoxha', email: 'elira@local', title: 'Product Designer', manager_id: 'u-sam' },
   { id: 'u-marcus', name: 'Marcus Reed', email: 'marcus.reed@local', title: 'IT Support', manager_id: 'u-tom' },
   { id: 'u-priya', name: 'Priya Nair', email: 'priya.nair@local', title: 'Finance Lead', manager_id: 'u-jane' },

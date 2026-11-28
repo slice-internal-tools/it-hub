@@ -413,13 +413,19 @@
   .rfp-btn:hover .rfp-btn-icon { transform: scale(1.15) rotate(-6deg); }
   .rfp-person { animation: rfpPerson .32s cubic-bezier(.2,1.2,.4,1) backwards; }
   @keyframes rfpPerson { from { opacity: 0; transform: translateY(-6px) scale(.98); background: #F4F0E8; } to { opacity: 1; transform: none; background: transparent; } }
+  /* The people a request is for: a white surface like every other field, a
+     solid charcoal avatar that reads as "chosen" (you keep your outlined
+     "You" avatar), and a quiet Remove that only turns red when you aim at it. */
+  .rfp-people { background: #FFFFFF; border: 1px solid rgba(33,30,30,.14); border-radius: 12px; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(33,30,30,.06); }
+  .rfp-person .pav:not(.is-self) { background: #211E1E; color: #FFFFFF; box-shadow: none; }
   .rfp-remove {
-    flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: 999px; cursor: pointer;
-    border: 1px solid #E2DCD0; background: transparent; color: #78684C;
-    font: 600 11px var(--font-mono); letter-spacing: .04em; text-transform: uppercase;
+    flex: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+    border: 1px solid transparent; background: transparent; color: #78684C;
+    font: 600 13px/1 'Archivo', sans-serif;
     transition: background-color .15s var(--ease), color .15s var(--ease), border-color .15s var(--ease);
   }
-  .rfp-remove:hover, .rfp-remove:focus-visible { background: #FFF4F2; border-color: #B92323; color: #B92323; outline: none; }
+  .rfp-remove:hover, .rfp-remove:focus-visible { background: #FFF4F2; border-color: rgba(185,35,35,.35); color: #B92323; outline: none; }
   .rfp-empty { animation: rfpSwap .3s var(--ease) .05s both; }
   .rfp-empty-icon { display: block; margin: 0 auto 8px; animation: rfpNudge 2.4s ease-in-out 1s infinite; }
   @keyframes rfpNudge { 0%, 70%, 100% { transform: none; } 80% { transform: translateY(-2px); } 90% { transform: translateY(1px); } }
@@ -806,6 +812,16 @@
   .pg-inner.is-center-head .pg-titlerow { justify-content: center; }
   .pg-head { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
   .pg-titlerow { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  /* With an app icon: the icon is centred on the TITLE line (not on title +
+     subtitle together, which pushed the title above the icon's middle), and
+     the subtitle runs underneath, starting exactly under the title. */
+  /* The icon (56) spans both lines; the title (32 tall) sits 12px down so its
+     middle is the icon's middle; the subtitle follows 4px under the title. */
+  .pg-titlerow.has-logo { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 16px; row-gap: 0; align-items: start; }
+  .pg-titlerow.has-logo > .pg-titletext { display: contents; }
+  .pg-titlerow.has-logo .pg-logo { grid-column: 1; grid-row: 1 / span 2; }
+  .pg-titlerow.has-logo .pg-title { grid-column: 2; grid-row: 1; margin-top: 12px; line-height: 32px; }
+  .pg-titlerow.has-logo .pg-subtitle { grid-column: 2; grid-row: 2; margin: 4px 0 0; max-width: none; }
   .pg-logo {
     width: 56px; height: 56px; flex: none; border-radius: 16px; display: grid; place-items: center; overflow: hidden;
     background: #FFFFFF; border: 1px solid rgba(33,30,30,.14); box-shadow: 0 1px 2px rgba(33,30,30,.06), 0 8px 24px -14px rgba(33,30,30,.28);
@@ -945,7 +961,7 @@
   .done-what { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #211E1E; letter-spacing: -0.01em; min-width: 0; }
   .done-what span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .done-what-icon { border-radius: 8px; flex: none; }
-  .done-sub { font-size: 14px; color: #78684C; margin-top: 3px; }
+  .done-sub { font-size: 14px; color: #4A3F2E; margin-top: 4px; }
   .done-sub b { color: #211E1E; }
   .done-num {
     flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 8px; cursor: pointer;
@@ -983,18 +999,19 @@
   .done-step.is-done:not(:last-child)::before { background: #0A8A3E; }
   .done-step-dot {
     position: relative; z-index: 1; width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
-    background: #FFFFFF; border: 2px solid #E2DCD0; color: #FFFFFF;
+    background: #FFFFFF; border: 2px solid rgba(33,30,30,.28); color: #FFFFFF;
   }
   .done-step.is-done .done-step-dot { background: #0A8A3E; border-color: #0A8A3E; }
   .done-step.is-current .done-step-dot { border-color: #211E1E; }
   .done-step.is-current .done-step-dot span { width: 9px; height: 9px; border-radius: 50%; background: #F4F0E8; box-shadow: 0 0 0 0 rgba(33,30,30,.08); animation: doneNow 1.8s ease-out infinite; border: 1px solid #211E1E; }
   @keyframes doneNow { 0% { box-shadow: 0 0 0 0 rgba(33,30,30,.08); } 80%, 100% { box-shadow: 0 0 0 8px rgba(33,30,30,.08); } }
   .done-step-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; color: #211E1E; }
-  .done-step.is-todo .done-step-title { color: #78684C; }
+  .done-step.is-todo .done-step-title { color: #4A3F2E; }
   .done-step-now { padding: 1px 8px; border-radius: 999px; background: #211E1E; color: #FFFFFF; font: 600 11px/16px var(--font-mono); letter-spacing: .05em; text-transform: uppercase; }
-  .done-step-body { display: block; font-size: 13px; color: #78684C; line-height: 1.45; margin-top: 2px; }
+  .done-step-body { display: block; font-size: 13px; color: #4A3F2E; line-height: 1.45; margin-top: 2px; }
   .done-warn { font-size: 13px; color: #9A4A00; margin: 16px 0 0; line-height: 1.5; }
   .done-actions { display: flex; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 24px; padding-top: 16px; border-top: 1px solid #EFE8DA; }
+  .done-actions .btn { min-height: 44px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 
   @media (prefers-reduced-motion: reduce) {
     .done-check, .done-step, .done-step.is-current .done-step-dot span { animation: none; }
@@ -2327,8 +2344,16 @@
   .hc-panel.is-in-right .hc-app { animation: hcAppIn .42s cubic-bezier(.22,1,.36,1) both; animation-delay: calc(80ms + var(--i, 0) * 32ms); }
   @keyframes hcAppIn { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
   .hc-input { display: block; width: 100%; box-sizing: border-box; border: none; outline: none; resize: none; background: transparent;
-    padding: 16px 24px 8px; font: 400 20px/1.45 'Archivo', sans-serif; letter-spacing: -.01em; color: #211E1E; min-height: 128px; }
+    padding: 24px 24px 8px; font: 400 20px/1.45 'Archivo', sans-serif; letter-spacing: -.01em; color: #211E1E; min-height: 128px; }
   .hc-input::placeholder { color: #9A8E78; }
+  /* Typed-out examples where the placeholder would be (PlaceholderTicker):
+     same font, colour and position as the textarea's own text. */
+  .hc-ticker { position: absolute; top: 24px; left: 24px; right: 24px; pointer-events: none; color: #9A8E78;
+    font: 400 20px/1.45 'Archivo', sans-serif; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hc-ticker-caret { display: inline-block; width: 2px; height: 1.1em; margin-left: 2px; vertical-align: -0.18em; background: #9A8E78; border-radius: 1px; animation: hcCaret 1s steps(1) infinite; }
+  @keyframes hcCaret { 50% { opacity: 0; } }
+  /* One cursor at a time: while you're in the box, the real one is enough. */
+  .hc-input:focus ~ .hc-ticker .hc-ticker-caret { display: none; }
   .hc-input.is-line { min-height: 0; padding: 0; height: 64px; font-size: 20px; flex: 1; min-width: 0; }
   .hc-drop { position: absolute; inset: 8px; z-index: 5; pointer-events: none; display: grid; place-items: center;
     background: rgba(33,30,30,.08); border: 1.5px dashed #211E1E; border-radius: 12px;
@@ -2342,6 +2367,26 @@
     font: 600 13px/1 'Archivo', sans-serif; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
   .hc-ghost:hover { background: #F4F0E8; border-color: rgba(33,30,30,.4); color: #211E1E; }
   .hc-ghost:focus-visible { outline: 2px solid #211E1E; outline-offset: 2px; }
+  /* "Browse apps": the app icons that used to sit on the tab, smaller to fit a 36px button. */
+  .hc-browse .hc-tab-apps { display: inline-flex; align-items: center; margin-left: 4px; --ring: #FFFFFF; }
+  .hc-browse:hover .hc-tab-apps { --ring: #F4F0E8; }
+  .hc-browse .hc-tab-app { width: 20px; height: 20px; margin-left: -6px; font-size: 10px; }
+  .hc-browse .hc-tab-app:first-child { margin-left: 0; }
+  .hc-browse .hc-tab-app.is-count { width: auto; min-width: 20px; padding: 0 8px 0 10px; font-size: 10px; }
+  /* Hover: the key turns like it's unlocking, and the app icons fan out in a
+     quick wave — each a beat after the one before — then settle back. */
+  .hc-browse > svg { transition: transform .45s cubic-bezier(.34,1.56,.64,1); transform-origin: 30% 70%; }
+  .hc-browse:hover > svg, .hc-browse:focus-visible > svg { transform: rotate(-35deg); }
+  .hc-browse .hc-tab-app { transition: transform .4s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease; }
+  .hc-browse:hover .hc-tab-app:nth-child(1), .hc-browse:focus-visible .hc-tab-app:nth-child(1) { transform: translate(-2px, -2px) rotate(-8deg); }
+  .hc-browse:hover .hc-tab-app:nth-child(2), .hc-browse:focus-visible .hc-tab-app:nth-child(2) { transform: translate(2px, -4px); transition-delay: .04s; }
+  .hc-browse:hover .hc-tab-app:nth-child(3), .hc-browse:focus-visible .hc-tab-app:nth-child(3) { transform: translate(6px, -2px) rotate(8deg); transition-delay: .08s; }
+  .hc-browse:hover .hc-tab-app:nth-child(4), .hc-browse:focus-visible .hc-tab-app:nth-child(4) { transform: translateX(10px); transition-delay: .12s; }
+  .hc-browse:hover .hc-tab-app:not(.is-count), .hc-browse:focus-visible .hc-tab-app:not(.is-count) { box-shadow: 0 0 0 2px var(--ring), 0 4px 8px -2px rgba(33,30,30,.25); }
+  @media (prefers-reduced-motion: reduce) {
+    .hc-browse > svg, .hc-browse .hc-tab-app { transition: none; }
+    .hc-browse:hover > svg, .hc-browse:hover .hc-tab-app { transform: none !important; }
+  }
   .hc-attached { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding: 4px 8px 4px 4px;
     background: #F4F0E8; border: 1px solid rgba(33,30,30,.14); border-radius: 999px; }
   .hc-attached img { width: 26px; height: 26px; border-radius: 999px; object-fit: cover; flex: none; }
@@ -2388,7 +2433,9 @@
     .hc-tabs { padding: 8px 8px 0; gap: 4px; }
     .hc-tab { padding: 0 12px; font-size: 14px; flex: 1; justify-content: center; }
     .hc-tab-apps, .hc-kbd-hint { display: none; }
-    .hc-input { font-size: 16px; padding: 12px 20px 4px; min-height: 88px; }
+    .hc-input { font-size: 16px; padding: 16px 20px 4px; min-height: 88px; }
+    .hc-ticker { top: 16px; left: 20px; right: 20px; font-size: 16px; }
+    .hc-browse .hc-tab-apps { display: none; }
     .hc-input.is-line { font-size: 16px; height: 56px; }
     .hc-search { padding: 4px 16px 0 20px; }
     .hc-apps { grid-template-columns: 1fr; padding: 0 8px 4px; }
@@ -2664,6 +2711,22 @@ html, body { height: 100vh; overflow: hidden; margin: 0; padding: 0; scrollbar-g
 .ask-way-tag { flex: none; padding: 2px 8px; border-radius: 999px; background: #211E1E; color: #FFFFFF; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
 .ask-way-go { flex: none; color: #78684C; transition: transform .14s cubic-bezier(.22,.61,.36,1), color .12s ease; }
 .ask-way:hover .ask-way-go { color: #211E1E; transform: translateX(2px); }
+/* The icons on each choice: app-icon-shaped tiles (8px corners) side by side,
+   not overlapping circles — a square logo fills its tile edge to edge and
+   nothing gets cut off by its neighbour. On hover they lift in a quick wave. */
+.ask-way-stack { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 4px; }
+.ask-way-stack .hc-tab-app { width: 28px; height: 28px; margin-left: 0; border-radius: 8px; box-shadow: none; font-size: 11px;
+  transition: transform .35s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease; }
+.ask-way-stack .hc-tab-app::after { border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(33,30,30,.1); }
+.ask-way-stack .hc-tab-app img { padding: 0 !important; transform: none !important; }
+.ask-way-stack .hc-tab-app.is-count { width: auto; min-width: 28px; padding: 0 8px; border-radius: 8px; font-size: 11px; }
+.ask-way:hover .ask-way-stack .hc-tab-app, .ask-way:focus-visible .ask-way-stack .hc-tab-app { transform: translateY(-3px); box-shadow: 0 4px 8px -2px rgba(33,30,30,.22); }
+.ask-way:hover .ask-way-stack .hc-tab-app:nth-child(2), .ask-way:focus-visible .ask-way-stack .hc-tab-app:nth-child(2) { transition-delay: .04s; }
+.ask-way:hover .ask-way-stack .hc-tab-app:nth-child(3), .ask-way:focus-visible .ask-way-stack .hc-tab-app:nth-child(3) { transition-delay: .08s; }
+.ask-way:hover .ask-way-stack .hc-tab-app:nth-child(4), .ask-way:focus-visible .ask-way-stack .hc-tab-app:nth-child(4) { transition-delay: .12s; }
+.ask-way:hover .ask-way-stack .hc-tab-app.is-count { box-shadow: none; }
+@media (max-width: 640px) { .ask-way-stack { display: none; } }
+@media (prefers-reduced-motion: reduce) { .ask-way-stack .hc-tab-app { transition: none; } .ask-way:hover .ask-way-stack .hc-tab-app { transform: none !important; } }
 .ask-urgent { display: flex; align-items: center; gap: 8px; margin: 16px 0 0; font-size: 13px; color: #4A3F2E; }
 .ask-nothing { margin: 0 0 16px; font-size: 14px; color: #78684C; }
 @media (max-width: 640px) { .ask-way { gap: 12px; padding: 12px; } .ask-way-tag { display: none; } }
@@ -3928,9 +3991,9 @@ html, body { height: 100vh; overflow: hidden; margin: 0; padding: 0; scrollbar-g
 /* ── Home: hand-drawn margin notes around the ask box ──────────────────── */
 .hc-note { position: absolute; width: 190px; display: none; flex-direction: column; gap: 12px; pointer-events: none; color: #211E1E; }
 @media (min-width: 1280px) { .hc-note { display: flex; } }
-.hc-note.is-left  { right: calc(100% - 40px); bottom: calc(100% + 14px); align-items: flex-end; text-align: right; }
-/* its arrow leaves the text to the right and lands on the "Request app access" tab */
-.hc-note.is-left .hc-note-arrow { position: absolute; left: calc(100% + 6px); top: 4px; width: 130px; height: 64px; margin: 0; }
+.hc-note.is-left  { right: calc(100% + 28px); bottom: 8px; align-items: flex-end; text-align: right; }
+/* its arrow curls down and right, onto "Browse apps" in the box's bottom row */
+.hc-note.is-left .hc-note-arrow { margin-right: -44px; margin-top: -2px; }
 .hc-note.is-right { left: calc(100% + 28px); top: 96px; align-items: flex-start; }
 .hc-note-text { font: italic 400 20px/1.25 var(--font-head); letter-spacing: -.005em; opacity: 0; animation: hcNoteIn .5s ease 1.9s forwards; }
 .hc-note.is-right .hc-note-text { animation-delay: 2.3s; }
@@ -4107,7 +4170,9 @@ body:has(.hc-tour.is-closing) .hc-note.is-tickets { opacity: 0; transition: opac
 /* Request page: "Requesting for" sits in the header's grid — the avatar is
    centred under the app icon (56px column) and the name starts where the
    title does, so the two rows line up instead of drifting 24px apart. */
-.rfp-swap .pav { width: 40px !important; height: 40px !important; margin: 0 12px 0 8px; }
+/* Only that single "Requesting for: you" avatar — not the people list or the
+   "Which Arben?" options, which size their own avatars. */
+.rfp-swap > div > .pav { width: 40px !important; height: 40px !important; margin: 0 12px 0 8px; }
 
 /* Compact urgency (request summary card): same height as before, but the
    label sits a clear step below the bars (8px instead of 4px). */
@@ -4115,7 +4180,8 @@ body:has(.hc-tour.is-closing) .hc-note.is-tickets { opacity: 0; transition: opac
 
 /* Success page: a calm success mark (green tint + soft halo, no black ring)
    and the ticket number as a quiet copy chip rather than an outlined box. */
-.done-check { width: 56px; height: 56px; border: none; box-shadow: 0 0 0 6px rgba(10,138,62,.08); }
+/* Solid green with a white tick: unmistakably "done", and the same green as step 1. */
+.done-check { width: 56px; height: 56px; border: none; background: #0A8A3E; color: #FFFFFF; box-shadow: 0 0 0 6px #E7F5EC; }
 .done-num { height: 32px; padding: 0 12px; border: none; background: #F4F0E8; font-weight: 700;
   transition: background-color .15s var(--ease); }
 .done-num:hover { transform: none; background: #EFE8DA; }
@@ -4142,3 +4208,24 @@ body:has(.hc-tour.is-closing) .hc-note.is-tickets { opacity: 0; transition: opac
   .topnav-link .topnav-badge { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; margin: 0; font-size: 10px; }
   .topnav-links { gap: 4px; }
 }
+
+/* "Who is this for?" — names from the Help box that still need a person:
+   a pick-list when several people share the name, a note when nobody does. */
+.rfp-hints { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.rfp-hint { padding: 12px; border: 1px solid rgba(33,30,30,.14); border-radius: 12px; background: #F7F4EF; animation: askIn .24s ease both; }
+.rfp-hint-q { margin: 0 0 8px; font-size: 13px; color: #4A3F2E; }
+.rfp-hint-q b { color: #211E1E; }
+.rfp-hint-opts { display: flex; flex-direction: column; gap: 4px; }
+.rfp-hint-opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border: 1px solid rgba(33,30,30,.14); border-radius: 12px; background: #FFFFFF;
+  cursor: pointer; text-align: left; font-family: inherit; color: #211E1E; transition: background .12s ease, border-color .12s ease; }
+.rfp-hint-opt:hover:not(:disabled) { background: #F4F0E8; border-color: rgba(33,30,30,.4); }
+.rfp-hint-opt:focus-visible { outline: none; border-color: #211E1E; box-shadow: 0 0 0 3px rgba(33,30,30,.08); }
+.rfp-hint-opt:disabled { opacity: .5; cursor: default; }
+.rfp-hint-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rfp-hint-name { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rfp-hint-sub { font-size: 12px; color: #78684C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rfp-hint-add { flex: none; padding: 4px 8px; border-radius: 999px; background: #211E1E; color: #FFFFFF; font: 600 12px/1 var(--font-mono); letter-spacing: .03em; text-transform: uppercase; }
+.rfp-hint.is-missing { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #4A3F2E; }
+.rfp-hint.is-missing > span { flex: 1; }
+.rfp-hint-x { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #78684C; cursor: pointer; }
+.rfp-hint-x:hover { background: #EFE8DA; color: #211E1E; }

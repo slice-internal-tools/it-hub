@@ -10,7 +10,7 @@
 import React from 'react';
 import * as ReactDOM from 'react-dom';
 import { rankItems as rankCatalog, extractQueryTerms } from './catalogSearch.js';
-import { notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom } from './askRoute.js';
+import { recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom } from './askRoute.js';
 // Guide bodies authored in the admin's Lexical editor are stored as Lexical
 // EditorState JSON, not Markdown. The reader renders them natively rather than
 // converting — a Lexical→Markdown step would silently flatten tables, drop
@@ -616,6 +616,53 @@ function HelpMark() {
 // the rotation on its own. Plays once, on someone's first visit only; stops
 // (back on "we") as soon as they type; under reduced motion it never moves.
 const TEAMWORD_KEY = () => 'slicehelp.teamword.v1:' + String((typeof window !== 'undefined' && window.PORTAL_CURRENT_ID) || 'me');
+// The Help box's placeholder types out real examples — a problem, an app for
+// your team, a request for someone else, an HR and a Finance question — so
+// people see what they can ask without any extra words on the page. It
+// types, holds, erases, moves on; it stops the moment there's text in the
+// box. Screen readers get the plain instruction (aria-hidden here).
+// With reduced motion it just swaps the line every few seconds.
+const HELP_EXAMPLES = [
+  'Describe a problem, ask a question, or name an app you need…',
+  'Zoom keeps freezing on my calls',
+  'Can I get Figma for my team?',
+  'I need a laptop for a new starter',
+  'Slack access for two new colleagues',
+  'How many vacation days do I have left?',
+  'Where do I send my expense report?',
+  'My VPN won’t connect from home',
+];
+function PlaceholderTicker({ hidden }) {
+  const [line, setLine] = useState(0);
+  const [shown, setShown] = useState(HELP_EXAMPLES[0].length); // the first line starts fully typed
+  const [phase, setPhase] = useState('hold'); // type | hold | erase
+  const reduce = React.useMemo(() => typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches, []);
+  useEffect(() => {
+    if (hidden) return undefined;
+    const text = HELP_EXAMPLES[line];
+    if (reduce) {
+      const t = setTimeout(() => { const n = (line + 1) % HELP_EXAMPLES.length; setLine(n); setShown(HELP_EXAMPLES[n].length); }, 3500);
+      return () => clearTimeout(t);
+    }
+    let t;
+    if (phase === 'type') {
+      t = shown < text.length ? setTimeout(() => setShown(shown + 1), 38 + Math.random() * 40) : setTimeout(() => setPhase('hold'), 0);
+    } else if (phase === 'hold') {
+      t = setTimeout(() => setPhase('erase'), line === 0 ? 2600 : 1900);
+    } else {
+      t = shown > 0 ? setTimeout(() => setShown(shown - 1), 18) : setTimeout(() => { setLine((line + 1) % HELP_EXAMPLES.length); setPhase('type'); }, 280);
+    }
+    return () => clearTimeout(t);
+  }, [hidden, line, shown, phase, reduce]);
+  if (hidden) return null;
+  return (
+    <span className="hc-ticker" aria-hidden="true">
+      {HELP_EXAMPLES[line].slice(0, shown)}
+      {!reduce && <span className="hc-ticker-caret" />}
+    </span>
+  );
+}
+
 function TeamWord({ paused }) {
   // Every team that will answer in Slice Help, live or coming — this is the
   // welcome line, not a picker, so it names where the portal is going.
@@ -742,10 +789,10 @@ function HcNotes({ closing, onDone }) {
   return (
     <div className={"hc-tour" + (closing ? " is-closing" : "")}>
       <div className="hc-note is-left" aria-hidden="true">
-        <span className="hc-note-text">Need an app?<br />Request it here</span>
-        <svg className="hc-note-arrow" viewBox="0 0 130 64" fill="none">
-          <path className="hc-note-line" d="M4 14 C 46 6, 96 18, 120 54" pathLength="1" />
-          <path className="hc-note-head" d="M120 54 L 108 50 M120 54 L 122 41" pathLength="1" />
+        <span className="hc-note-text">Need an app?<br />Type its name, or browse</span>
+        <svg className="hc-note-arrow" viewBox="0 0 120 70" fill="none">
+          <path className="hc-note-line" d="M16 6 C 24 40, 60 62, 108 52" pathLength="1" />
+          <path className="hc-note-head" d="M108 52 L 96 46 M108 52 L 97 60" pathLength="1" />
         </svg>
       </div>
       <div className="hc-note is-right" aria-hidden="true">
@@ -912,64 +959,6 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
     submit(qp.label);
   };
 
-  // Command box mode: "ask" (free-text help) or "access" (catalog search).
-  const [mode, setMode] = useState("ask");
-  const [accessQ, setAccessQ] = useState("");
-  // -1 = nothing highlighted until you hover, arrow, or type a search.
-  const [accessActive, setAccessActive] = useState(-1);
-  const accessRef = useRef(null);
-  // Switch animation: the panel slides in from the side you moved towards
-  // (Ask IT is left, access is right) while its wrapper eases between the
-  // two content heights instead of snapping.
-  const [modeDir, setModeDir] = useState(0);
-  const panelRef = useRef(null);
-  const [panelH, setPanelH] = useState(null);
-  React.useLayoutEffect(() => {
-    const el = panelRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const ro = new ResizeObserver(() => setPanelH(el.offsetHeight));
-    ro.observe(el);
-    setPanelH(el.offsetHeight);
-    return () => ro.disconnect();
-  }, [mode]);
-  const switchMode = (m, carry) => {
-    if (m === mode) return;
-    setModeDir(m === "access" ? 1 : -1);
-    setMode(m);
-    setAccessActive(-1);
-    // What you typed comes with you. Ask → apps keeps just the words that
-    // could name an app ("I need Figma please" → "figma"); apps → Ask keeps
-    // the whole thing.
-    if (m === "access" && q.trim() && !accessQ.trim()) {
-      const terms = extractQueryTerms(q).join(" ");
-      if (terms) { setAccessQ(terms); setAccessActive(0); }
-    }
-    if (m === "ask" && (carry || (accessQ.trim() && !q.trim()))) { setQ(carry || accessQ.trim()); setInstantHidden(false); }
-    setTimeout(() => (m === "access" ? accessRef : inputRef).current?.focus(), 0);
-  };
-  const accessResults = React.useMemo(() => {
-    const term = accessQ.trim();
-    if (term) return rankCatalog(catalogItems, term).slice(0, 8);
-    return [...catalogItems]
-      .sort((a, b) => (Number(b.request_count) || 0) - (Number(a.request_count) || 0))
-      .slice(0, 8);
-  }, [accessQ, catalogItems]);
-  const onAccessKeyDown = (e) => {
-    const cols = window.matchMedia && window.matchMedia("(max-width: 640px)").matches ? 1 : 2;
-    if (e.key === "ArrowDown") { e.preventDefault(); setAccessActive((i) => (i < 0 ? 0 : Math.min(i + cols, accessResults.length - 1))); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setAccessActive((i) => Math.max(i - cols, 0)); }
-    else if (e.key === "Enter") {
-      e.preventDefault();
-      const pick = accessResults[accessActive];
-      if (pick) onRequestItem && onRequestItem(pick.id);
-      // Typed a problem into the app search ("vpn won't connect"): that's a
-      // question, so it goes to Ask instead of becoming a custom request.
-      else if (accessQ.trim() && detectAccessRequest(accessQ).isProblem) submit(accessQ.trim());
-      else if (accessQ.trim()) onCustomRequest && onCustomRequest(accessQ.trim());
-      else onBrowseCatalog && onBrowseCatalog("");
-    } else if (e.key === "Escape" && accessQ) { e.preventDefault(); setAccessQ(""); }
-  };
-
   // hero rewritten — no copy-dict title needed
 
   return (
@@ -991,17 +980,16 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
         </h1>
       </div>
 
-      {/* The command box — one surface, two jobs. "Ask IT" is the free-text
-          help path; "Request app access" turns the same box into a live
-          catalog search. Access used to be a separate charcoal banner under
-          the box because people couldn't find it; making it a first-class
-          mode of the box itself is what makes it impossible to miss without
-          shouting. */}
+      {/* The command box — one box for everything: a question, a problem, or
+          the name of an app you need (see routeAsk). It used to have a second
+          "Request app access" tab; typing an app's name here does that job
+          better (it understands whole sentences), and "Browse apps" in the
+          bottom row covers browsing when you don't know the name. */}
       <div className="hc-wrap" style={{ animation: "fadeUp .7s .15s var(--ease) both" }}>
         {tour.show && <HcNotes key={tour.run} closing={tour.closing} onDone={tour.dismiss} />}
         <div
-          className={"hc-shell" + (mode === "access" ? " is-access" : "")}
-          onDragOver={(e) => { if (mode !== "ask") return; e.preventDefault(); if (!dragOver) setDragOver(true); }}
+          className="hc-shell"
+          onDragOver={(e) => { e.preventDefault(); if (!dragOver) setDragOver(true); }}
           onDragLeave={(e) => {
             // Only clear when the drag actually leaves the shell — children
             // generate dragleave too, which would otherwise flash the overlay.
@@ -1009,42 +997,12 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
             setDragOver(false);
           }}
           onDrop={(e) => {
-            if (mode !== "ask") return;
             e.preventDefault();
             setDragOver(false);
             const f = e.dataTransfer?.files?.[0];
             if (f) stageFile(f);
           }}
         >
-          <div className="hc-tabs" role="tablist" aria-label="What do you need?">
-            <SlideIndicator activeKey={mode} radius={999} />
-            <button type="button" role="tab" id="hc-tab-ask" aria-controls="hc-panel" aria-selected={mode === "ask"}
-              className={"hc-tab" + (mode === "ask" ? " is-on" : "")} onClick={() => switchMode("ask")}>
-              <IconChat size={15} stroke={2.2} />
-              <span>Ask</span>
-            </button>
-            <button type="button" role="tab" id="hc-tab-access" aria-controls="hc-panel" aria-selected={mode === "access"}
-              className={"hc-tab" + (mode === "access" ? " is-on" : "")} onClick={() => switchMode("access")}>
-              <IconKey size={15} stroke={2.2} />
-              <span>Request app access</span>
-              {ctaIcons.length > 0 && (
-                <span className="hc-tab-apps" aria-hidden="true">
-                  {ctaIcons.slice(0, 3).map((it) => (
-                    <span key={it.id} className="hc-tab-app">
-                      {it.icon_url ? <img src={it.icon_url} alt="" width="48" height="48" decoding="async" /> : it.name.charAt(0).toUpperCase()}
-                    </span>
-                  ))}
-                  {ctaTotal > 3 && <span className="hc-tab-app is-count">+{ctaTotal - 3}</span>}
-                </span>
-              )}
-            </button>
-          </div>
-
-          <div className="hc-panel-size" style={panelH != null ? { height: panelH } : undefined}>
-          <div ref={panelRef} key={mode} id="hc-panel" role="tabpanel" aria-labelledby={mode === "ask" ? "hc-tab-ask" : "hc-tab-access"}
-            className={"hc-panel" + (modeDir ? (modeDir > 0 ? " is-in-right" : " is-in-left") : "")}>
-          {mode === "ask" ? (
-            <>
               {/* Drag-over overlay — shows just the cue, doesn't block the
                   underlying input until the user releases. */}
               {dragOver && (
@@ -1063,9 +1021,8 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
                 aria-activedescendant={showInstant ? `hero-instant-${instantActive}` : undefined}
                 aria-autocomplete="list"
                 rows={3}
-                placeholder={attached
-                  ? "Add a note (optional) — what's happening in this screenshot?"
-                  : "Describe the problem or ask a question…"} />
+                placeholder={attached ? "Add a note (optional) — what's happening in this screenshot?" : ""} />
+              <PlaceholderTicker hidden={!!attached || q.length > 0} />
 
               <div className="hc-foot">
                 <div className="hc-foot-left">
@@ -1096,6 +1053,22 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
                       Add a screenshot
                     </button>
                   )}
+                  {/* Browsing the catalog when you don't know an app's name —
+                      what the old "Request app access" tab was for. */}
+                  <button type="button" className="hc-ghost hc-browse" onClick={() => onBrowseCatalog && onBrowseCatalog("")}>
+                    <IconKey size={15} stroke={2} aria-hidden="true" />
+                    Browse apps
+                    {ctaIcons.length > 0 && (
+                      <span className="hc-tab-apps" aria-hidden="true">
+                        {ctaIcons.slice(0, 3).map((it) => (
+                          <span key={it.id} className="hc-tab-app">
+                            {it.icon_url ? <img src={it.icon_url} alt="" width="48" height="48" decoding="async" /> : it.name.charAt(0).toUpperCase()}
+                          </span>
+                        ))}
+                        {ctaTotal > 3 && <span className="hc-tab-app is-count">+{ctaTotal - 3}</span>}
+                      </span>
+                    )}
+                  </button>
                   {attachError && <span className="hc-error">{attachError}</span>}
                 </div>
                 <div className="hc-foot-right">
@@ -1105,73 +1078,9 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
                   </button>
                 </div>
               </div>
-            </>
-          ) : (
-            <>
-              <div className="hc-search">
-                <IconSearch size={20} stroke={2.2} />
-                <input
-                  ref={accessRef}
-                  className="hc-input is-line"
-                  value={accessQ}
-                  onChange={(e) => { setAccessQ(e.target.value); setAccessActive(e.target.value.trim() ? 0 : -1); }}
-                  onKeyDown={onAccessKeyDown}
-                  aria-label="Search apps and services"
-                  placeholder="Which app do you need? Try Figma, GitHub, Adobe…" />
-                {accessQ && (
-                  <button type="button" className="hc-clear" onClick={() => { setAccessQ(""); accessRef.current?.focus(); }} aria-label="Clear search">
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M6 6l12 12M18 6l-12 12"/></svg>
-                  </button>
-                )}
-              </div>
-              <div className="hc-apps-head">
-                <span>{accessQ.trim() ? (accessResults.length ? "Best matches" : "No exact match") : "Most requested"}</span>
-              </div>
-              {accessResults.length > 0 ? (
-                <div className="hc-apps" role="listbox" aria-label="Apps" onMouseLeave={() => { if (!accessQ.trim()) setAccessActive(-1); }}>
-                  {accessResults.map((it, i) => (
-                    <button key={it.id} type="button" role="option" aria-selected={i === accessActive}
-                      className={"hc-app" + (i === accessActive ? " is-on" : "")}
-                      style={{ "--i": i }}
-                      onMouseEnter={() => setAccessActive(i)}
-                      onClick={() => onRequestItem && onRequestItem(it.id)}>
-                      <AppIcon name={it.name} iconUrl={it.icon_url} size={36} />
-                      <span className="hc-app-text">
-                        <span className="hc-app-name">{it.name}</span>
-                      </span>
-                      <IconArrow size={14} stroke={2.4} className="hc-app-go" />
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="hc-empty">
-                  Nothing called “{accessQ.trim()}” in the catalog yet. Send it as a{" "}
-                  <button type="button" className="ask-link" onClick={() => onCustomRequest && onCustomRequest(accessQ.trim())}>custom request</button>,
-                  {" "}or if something isn’t working,{" "}
-                  <button type="button" className="ask-link" onClick={() => switchMode("ask", accessQ.trim())}>ask about it</button>.
-                </div>
-              )}
-              <div className="hc-foot">
-                <div className="hc-foot-left">
-                  <button type="button" className="hc-ghost" onClick={() => onCustomRequest && onCustomRequest(accessQ.trim())}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                    Not in the list? Custom request
-                  </button>
-                </div>
-                <div className="hc-foot-right">
-                  <button type="button" className="hc-go" onClick={() => onBrowseCatalog && onBrowseCatalog(accessQ.trim())}>
-                    Browse all{ctaTotal > 0 ? ` ${ctaTotal}` : ""}
-                    <IconArrow size={15} stroke={2.4} />
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
-          </div>
-          </div>
         </div>
 
-        {mode === "ask" && showInstant && (
+        {showInstant && (
           <InstantPanel id="hero-instant" rows={instantRows} active={instantActive} onHover={setInstantActive} onPick={pickInstant} />
         )}
 
@@ -3358,9 +3267,10 @@ function App() {
   const requestItemFrom = async (id, text) => {
     const t = String(text || '').trim();
     if (!t) { openCatalog({ itemId: id }); return; }
-    const [items, person] = await Promise.all([loadCatalogItemsOnce(), findRecipient(t)]);
+    const [items, who] = await Promise.all([loadCatalogItemsOnce(), findRecipients(t)]);
     const item = (items || []).find((c) => String(c.id) === String(id));
-    openCatalog({ itemId: id, from: t, note: justificationFrom(t, item, person), people: person ? [person] : [] });
+    openCatalog({ itemId: id, from: t, note: justificationFrom(t, item, who.people), people: who.people,
+      forHints: (who.choices.length || who.missing.length || who.group) ? { choices: who.choices, missing: who.missing, group: who.group } : null });
   };
   // A custom request (the catalog doesn't carry it) or a report, written from
   // the answer page's conversation — same body for both, so IT starts where
@@ -3647,6 +3557,7 @@ function App() {
         initialCustomDesc={catalogReq && catalogReq.customDesc}
         initialNote={catalogReq && catalogReq.note}
         initialFor={catalogReq && catalogReq.people}
+        initialForHints={catalogReq && catalogReq.forHints}
         fromQuestion={catalogReq && catalogReq.from}
         onNotThis={(text, itemId) => submitQuestion(text, { ask: true, notItem: itemId })}
         // Back (and Cancel) land on My Tickets — where requests live — rather
@@ -5870,9 +5781,9 @@ function PageShell({ title, kicker, subtitle, onClose, children, icon, backLabel
       </div>
       <div className={'pg-inner' + (centered ? ' is-centered' : '') + (centerHead ? ' is-center-head' : '')} style={centered ? { maxWidth: `calc(${maxWidth}px + 64px)` } : undefined}>
         <header className="pg-head">
-          <div className="pg-titlerow">
+          <div className={'pg-titlerow' + (logo ? ' has-logo' : '')}>
             {logo}
-            <div style={{ minWidth: 0 }}>
+            <div className="pg-titletext" style={{ minWidth: 0 }}>
               {kicker && <div className="eyebrow pg-kicker">{kicker}</div>}
               <h1 className="pg-title">{title}</h1>
               {subtitle && <p className="pg-subtitle">{subtitle}</p>}
@@ -6099,9 +6010,9 @@ function NewTicketModal({ onClose, onCreated, draft = {}, asPage = false, onBrow
     const num = result.ticket_number || result.id;
     const urgent = priority === 'high' || priority === 'critical';
     const steps = [
-      { key: 'sent', title: 'Ticket sent', body: `Saved as ${num}.`, state: 'done' },
-      { key: 'triage', title: teamInfo.label + ' takes a look', body: priority === 'critical' ? critCopy(teamInfo.key).done : teamify(urgent ? 'Marked urgent — it goes to the top of the queue.' : 'Someone from the IT Team picks it up and may ask a question.', teamInfo.key), state: 'current' },
-      { key: 'fix', title: 'Fixed', body: 'You’ll get a reply here and by email at every step.', state: 'todo' },
+      { key: 'sent', title: 'Received', body: `Saved as ${num}.`, state: 'done' },
+      { key: 'triage', title: teamInfo.label + ' takes a look', body: priority === 'critical' ? critCopy(teamInfo.key).done : teamify(urgent ? 'Marked urgent — it goes to the top of the queue.' : 'Someone from the IT Team picks it up and may ask you a question.', teamInfo.key), state: 'current' },
+      { key: 'fix', title: 'Sorted', body: 'You’ll get an update here and by email at every step.', state: 'todo' },
     ];
     return (
       <Shell title="Ticket sent" onClose={onClose} backLabel="Back" maxWidth={asPage ? 720 : 640} centered centerHead>
@@ -6145,7 +6056,7 @@ function NewTicketModal({ onClose, onCreated, draft = {}, asPage = false, onBrow
           <button className="btn btn-primary" onClick={() => {
             try { if (num) window.__PORTAL_OPEN_TICKET__ = num; } catch {}
             if (onCreated) onCreated(result); else onClose();
-          }}>View ticket →</button>
+          }}>View ticket <IconArrow size={15} stroke={2.4} /></button>
         </div>
       </Shell>
     );
@@ -6209,7 +6120,7 @@ function NewTicketModal({ onClose, onCreated, draft = {}, asPage = false, onBrow
           )}
 
           <div className="rqx-extras">
-            <TalkedToAgentPicker value={talkedToAgentId} onChange={setTalkedToAgentId} note={talkedToNote} onNoteChange={setTalkedToNote} />
+            <TalkedToAgentPicker value={talkedToAgentId} onChange={setTalkedToAgentId} note={talkedToNote} onNoteChange={setTalkedToNote} teamKey={team} />
           </div>
           {error && !asPage && <p className="rq-inline-err" role="alert">{error}</p>}
         </div>
@@ -9799,7 +9710,7 @@ function ApprovalDetailView({ id, onBack, onActed }) {
 // initialCustom: open straight on the custom-request form (a string prefills
 // the subject) — the Help box's "Not in the list?" lands here.
 function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initialQuery = '', initialCustom = null, initialTeam = null, asPage = false,
-  initialCustomDesc = '', initialNote = '', initialFor = null, fromQuestion = '', onNotThis = null }) {
+  initialCustomDesc = '', initialNote = '', initialFor = null, initialForHints = null, fromQuestion = '', onNotThis = null }) {
   // Render as a full page (PageShell) or a modal (ModalShell) — same prop API,
   // so the views below don't care which chrome wraps them.
   const Shell = asPage ? PageShell : ModalShell;
@@ -9948,8 +9859,12 @@ function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initial
   // to the item it was meant for, the first time that item's form opens.
   // pickItem resets every field, so it has to be applied there, not as state
   // defaults — and only once, so backing out and reopening starts clean.
-  const seedRef = React.useRef(initialItemId != null && (initialNote || (Array.isArray(initialFor) && initialFor.length))
-    ? { id: String(initialItemId), note: initialNote || '', people: Array.isArray(initialFor) ? initialFor : [] } : null);
+  const seedRef = React.useRef(initialItemId != null && (initialNote || (Array.isArray(initialFor) && initialFor.length) || initialForHints)
+    ? { id: String(initialItemId), note: initialNote || '', people: Array.isArray(initialFor) ? initialFor : [], hints: initialForHints || null } : null);
+  // Names from the question that still need a person picked (several matches,
+  // or none) — shown inside "Who is this for?". Cleared with the rest on every
+  // item change, like the people themselves.
+  const [forHints, setForHints] = React.useState(null);
   const [attachFiles, setAttachFiles] = React.useState([]);
   const [attachWarn, setAttachWarn] = React.useState('');
   // Catalog browse: free-text search + a category filter, so a long catalog is
@@ -9973,6 +9888,7 @@ function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initial
       const seed = seedRef.current && seedRef.current.id === String(it.id) ? seedRef.current : null;
       seedRef.current = null;
       setRequestedFor(seed ? seed.people : []);
+      setForHints(seed ? seed.hints : null);
       setRecipientMissing(false);
       setAttachFiles([]);
       setAttachWarn('');
@@ -10403,10 +10319,12 @@ function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initial
     // What happens next, in plain words, so a request never feels like it
     // went into a black hole. Approval only appears when there is one.
     const steps = [
-      { key: 'sent', title: 'Request sent', body: multi ? `${results.length} tickets created, one per person.` : `Saved as ${num(first)}.`, state: 'done' },
+      { key: 'sent', title: 'Received', body: multi ? `${results.length} tickets created, one per person.` : `Saved as ${num(first)}.`, state: 'done' },
       ...(anyPending ? [{ key: 'approval', title: 'Approval', body: 'Your approver gets an email and a Slack message. You’ll hear as soon as they decide.', state: 'current' }] : []),
       { key: 'setup', title: helpTeam(view === 'freeform' ? team : catalogItemTeam(item)).label + ' sets it up', body: anyPending ? 'Starts once it’s approved.' : urgency === 'critical' ? critCopy(view === 'freeform' ? team : catalogItemTeam(item)).done : teamify('The IT Team has it and will pick it up next.', view === 'freeform' ? team : catalogItemTeam(item)), state: anyPending ? 'todo' : 'current' },
-      { key: 'done', title: 'Ready to use', body: 'You get a notification here and by email when it’s done.', state: 'todo' },
+      // "Ready to use" fits an app or a device; a custom request (an HR letter,
+      // a card limit) is simply sorted.
+      { key: 'done', title: view === 'freeform' ? 'Sorted' : 'Ready to use', body: 'You’ll get an update here and by email when it’s done.', state: 'todo' },
     ];
     return (
       <Shell title={multi ? `${results.length} requests sent` : 'Request sent'} onClose={onClose} backLabel="Back" maxWidth={asPage ? 720 : 620} centered centerHead>
@@ -10501,8 +10419,8 @@ function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initial
         <div className="done-actions">
           <button className="btn btn-outline" onClick={requestAnother}>Request something else</button>
           {!multi && first
-            ? <button className="btn btn-primary" onClick={() => openTicket(first)}>View request →</button>
-            : <button className="btn btn-primary" onClick={() => (onCreated ? onCreated() : onClose())}>View my tickets →</button>}
+            ? <button className="btn btn-primary" onClick={() => openTicket(first)}>View request <IconArrow size={15} stroke={2.4} /></button>
+            : <button className="btn btn-primary" onClick={() => (onCreated ? onCreated() : onClose())}>View my tickets <IconArrow size={15} stroke={2.4} /></button>}
         </div>
       </Shell>
     );
@@ -10517,14 +10435,16 @@ function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initial
   const teamBlocked = view === 'freeform' && !helpTeam(team).live;
   const inlineErr = err && !asPage ? <p className="rq-inline-err" role="alert">{err}</p> : null;
   const whoBody = (
-    <RequestedForPicker value={requestedFor} onChange={setRequestedFor} self={self} onIncompleteChange={setRecipientMissing} />
+    <RequestedForPicker value={requestedFor} onChange={setRequestedFor} self={self} onIncompleteChange={setRecipientMissing}
+      hints={view === 'form' ? forHints : null} onHintsChange={setForHints} />
   );
   // "Already talked to an agent?" — always on show, just quieter than the
   // item's own questions. Attachments live in the text box above; urgency is
   // in the side panel next to Submit.
   const extrasBody = (
     <div className="rqx-extras">
-      <TalkedToAgentPicker value={talkedToAgentId} onChange={setTalkedToAgentId} note={talkedToNote} onNoteChange={setTalkedToNote} />
+      <TalkedToAgentPicker value={talkedToAgentId} onChange={setTalkedToAgentId} note={talkedToNote} onNoteChange={setTalkedToNote}
+        teamKey={view === 'freeform' ? team : catalogItemTeam(item)} />
     </div>
   );
   const nPeople = recipients.length;
@@ -10688,7 +10608,7 @@ function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initial
       );
     };
     return (
-      <Shell title={item.name} kicker={item.category_name ? `Service request · ${item.category_name}` : 'Service request'} icon={item.icon_url}
+      <Shell title={item.name} icon={item.icon_url}
         subtitle={fromQuestion && onNotThis && String(item.id) === String(initialItemId) ? (
           <span className="rq-from">
             From “{fromQuestion.length > 70 ? fromQuestion.slice(0, 70) + '…' : fromQuestion}” ·{' '}
@@ -11828,7 +11748,9 @@ function PersonAvatar({ name, size = 30, self = false, off = false }) {
   );
 }
 
-function TalkedToAgentPicker({ value, onChange, note, onNoteChange }) {
+// `teamKey`: the team this request goes to — "No one yet" says that team can
+// pick it up (HR and Finance too, not always "the IT Team").
+function TalkedToAgentPicker({ value, onChange, note, onNoteChange, teamKey = 'it' }) {
   const [agents, setAgents] = React.useState(null); // null = loading; [] = failed / none
   const [err, setErr] = React.useState('');
 
@@ -11843,7 +11765,7 @@ function TalkedToAgentPicker({ value, onChange, note, onNoteChange }) {
   return (
     <>
       <label style={TK.label}>Already talked to an agent?</label>
-      <AgentCombobox agents={agents} value={value} onChange={onChange} />
+      <AgentCombobox agents={agents} value={value} onChange={onChange} teamKey={teamKey} />
       {/* The note only exists once someone is picked — asking what you
           discussed before you've said who you discussed it with is noise on a
           form most people leave alone entirely.
@@ -11864,7 +11786,7 @@ function TalkedToAgentPicker({ value, onChange, note, onNoteChange }) {
             style={{ ...TK.field, resize: 'vertical', minHeight: 56, fontFamily: 'inherit' }}
           />
           <p style={{ color: '#78684C', fontSize: 12, margin: '4px 0 0' }}>
-            Saves the IT team asking you to repeat it.
+            Saves the {teamDisplayName(teamKey)} asking you to repeat it.
           </p>
         </div>
       )}
@@ -11879,7 +11801,7 @@ function TalkedToAgentPicker({ value, onChange, note, onNoteChange }) {
 // list (a dozen or so people, filtered in the browser, so no waiting), with
 // "No one yet" always first. Same look and keyboard as PeopleSearch:
 // ↑ ↓ to move, Enter to pick, Esc to close, click outside to close.
-function AgentCombobox({ agents, value, onChange }) {
+function AgentCombobox({ agents, value, onChange, teamKey = 'it' }) {
   const [open, setOpen] = React.useState(false);
   const [q, setQ] = React.useState('');
   const [active, setActive] = React.useState(0);
@@ -11989,7 +11911,7 @@ function AgentCombobox({ agents, value, onChange }) {
                 )}
                 <span className="ps-text">
                   <span className="ps-name">{r.none ? 'No one yet' : <Hl text={nameOf(r)} tokens={tokens} />}</span>
-                  {r.none && <span className="ps-meta">Anyone on the IT Team can pick it up</span>}
+                  {r.none && <span className="ps-meta">Anyone on the {teamDisplayName(teamKey)} can pick it up</span>}
                 </span>
                 {selected
                   ? <svg className="ag-tick" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
@@ -12010,13 +11932,18 @@ function AgentCombobox({ agents, value, onChange }) {
 // person becomes a separate request (fan-out) at submit time — the caller loops
 // over this list. The server records the signed-in user as the submitter on
 // every one, so on-behalf requests stay auditable.
-function RequestedForPicker({ value, onChange, self, onIncompleteChange }) {
+// `hints` (from the Help box, see findRecipients): names that still need a
+// person — { choices: [{ typed, options }], missing: [typed], group }.
+function RequestedForPicker({ value, onChange, self, onIncompleteChange, hints = null, onHintsChange }) {
   // Tolerate the older single-object/null shape in case a caller isn't updated.
   const people = Array.isArray(value) ? value : (value ? [value] : []);
   // Has the requester said "this isn't for me"? Distinct from an empty list:
   // pressing the button drops them from the list AND opens the search, and we
   // need to tell that apart from a list that merely happens to be empty.
-  const [forOthers, setForOthers] = React.useState(people.length > 0 && !people.some((p) => self && String(p.id) === String(self.id)));
+  const hintChoices = (hints && hints.choices) || [];
+  const hintMissing = (hints && hints.missing) || [];
+  const [forOthers, setForOthers] = React.useState((people.length > 0 && !people.some((p) => self && String(p.id) === String(self.id)))
+    || !!(hints && (hintChoices.length || hintMissing.length || hints.group)));
 
   const selfId = self && self.id != null ? String(self.id) : '';
   const has = (id) => people.some((p) => String(p.id) === String(id));
@@ -12060,7 +11987,13 @@ function RequestedForPicker({ value, onChange, self, onIncompleteChange }) {
     setForOthers(true);
     onChange([]);                 // you are out the moment you say it isn't for you
   };
-  const backToMe = () => { setForOthers(false); onChange([]); };
+  const backToMe = () => { setForOthers(false); onChange([]); if (onHintsChange) onHintsChange(null); };
+  // Picking one of several people who share a name settles that name.
+  const pickChoice = (choice, u) => {
+    add(u);
+    if (onHintsChange) onHintsChange({ ...hints, choices: hintChoices.filter((c) => c !== choice) });
+  };
+  const dropMissing = (m) => { if (onHintsChange) onHintsChange({ ...hints, missing: hintMissing.filter((x) => x !== m) }); };
 
   const avatar = (label, size, isSelf) => <PersonAvatar name={label} size={size} self={isSelf} />;
   const youTag = (
@@ -12114,13 +12047,42 @@ function RequestedForPicker({ value, onChange, self, onIncompleteChange }) {
         )}
       </div>
 
+      {(hintChoices.length > 0 || hintMissing.length > 0) && (
+        <div className="rfp-hints">
+          {hintChoices.map((c) => (
+            <div key={'c:' + c.typed} className="rfp-hint">
+              <p className="rfp-hint-q">Which <b>{c.typed}</b>?</p>
+              <div className="rfp-hint-opts">
+                {c.options.map((u) => (
+                  <button key={u.id} type="button" className="rfp-hint-opt" disabled={has(u.id)} onClick={() => pickChoice(c, u)}>
+                    {avatar(u.name || u.email, 28, false)}
+                    <span className="rfp-hint-main">
+                      <span className="rfp-hint-name">{u.name || u.email}</span>
+                      <span className="rfp-hint-sub">{u.title || u.email}</span>
+                    </span>
+                    <span className="rfp-hint-add">Add</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {hintMissing.map((m) => (
+            <div key={'m:' + m} className="rfp-hint is-missing">
+              <RqIcon name="alert" size={14} />
+              <span>Couldn’t find <b>{m}</b> — search for them below.</span>
+              <button type="button" className="rfp-hint-x" aria-label={'Dismiss ' + m} onClick={() => dropMissing(m)}><RqIcon name="close" size={11} /></button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {n > 0 && (
-        <div style={{ border: '1px solid rgba(33,30,30,.14)', borderRadius: 12, overflow: 'hidden' }}>
-          {people.map((p) => {
+        <div className="rfp-people">
+          {people.map((p, i) => {
             const isSelf = selfId && String(p.id) === selfId;
             const only = n === 1;
             return (
-              <div key={p.id} className="rfp-person" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 12px', borderTop: '1px solid #EFE8DA' }}>
+              <div key={p.id} className="rfp-person" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px 8px 12px', borderTop: i ? '1px solid #EFE8DA' : 0 }}>
                 {avatar(p.name || p.email, 32, !!isSelf)}
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <p style={{ margin: 0, fontSize: 14, fontWeight: 700, ...ell }}>{p.name || p.email || p.id}{isSelf ? youTag : null}</p>
@@ -12145,13 +12107,14 @@ function RequestedForPicker({ value, onChange, self, onIncompleteChange }) {
       <div style={{ marginTop: n > 0 ? 9 : 0 }}>
         <PeopleSearch
           key={n}
+          autoFocus={n === 0 && !!(hints && hints.group) && !hintChoices.length}
           placeholder={n > 0 ? 'Add another person…' : 'Search by name or email…'}
           exclude={(u) => has(u.id) && 'Already added'}
           onPick={add}
           onEscape={n === 0 ? backToMe : undefined} />
       </div>
 
-      {n === 0 ? (
+      {n === 0 && !hintChoices.length ? (
         <div className="rfp-empty" style={{ border: '1px dashed #E2DCD0', borderRadius: 12, padding: 12, textAlign: 'center', background: '#F7F4EF', marginTop: 8 }}>
           <RqIcon name="personAdd" size={22} className="rfp-empty-icon" />
           <p style={{ margin: 0, fontSize: 13, fontWeight: 700 }}>Nobody chosen yet</p>
@@ -16061,22 +16024,61 @@ function matchOutages(services, text) {
 }
 
 
-async function findRecipient(text) {
-  const n = recipientNameIn(text);
-  if (!n) return null;
+// Who a request is for, checked against the company directory (the same one
+// "Who is this for?" searches). Each name or email the words mention ends up
+// in exactly one bucket:
+//   people  — matched exactly one person: filled in
+//   choices — a name several people share: [{ typed, options }] to pick from
+//   missing — nobody by that name/email: shown so they can search instead
+// `me` keeps the requester in when they said "for me and …"; `group` ("for 3
+// people", "for my team") opens the picker on "someone else", ready to type.
+async function lookupPeople(q) {
   try {
     const j = await Promise.race([
-      ticketsApiJson('GET', '/api/users?q=' + encodeURIComponent(n.first)),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 1500)),
+      ticketsApiJson('GET', '/api/users?q=' + encodeURIComponent(q)),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 2500)),
     ]);
-    const want = (n.first + (n.last ? ' ' + n.last : '')).toLowerCase();
-    const selfId = typeof window !== 'undefined' ? String(window.PORTAL_CURRENT_ID || '') : '';
-    const hits = (Array.isArray(j.users) ? j.users : []).filter((u) => {
-      const name = String(u.name || '').toLowerCase();
-      return u.id != null && String(u.id) !== selfId && (name === want || name.startsWith(want + ' '));
-    });
-    return hits.length === 1 ? { id: hits[0].id, name: hits[0].name, email: hits[0].email } : null;
-  } catch { return null; }
+    return Array.isArray(j.users) ? j.users : [];
+  } catch { return []; }
+}
+async function findRecipients(text) {
+  const r = recipientsIn(text);
+  const out = { people: [], choices: [], missing: [], group: r.group };
+  if (!r.emails.length && !r.names.length) return out;
+  const self = typeof window !== 'undefined'
+    ? { id: window.PORTAL_CURRENT_ID, name: window.PORTAL_CURRENT_USER, email: window.PORTAL_CURRENT_EMAIL } : {};
+  const pick = (u) => ({ id: u.id, name: u.name, email: u.email });
+  const add = (u) => { if (u.id != null && !out.people.some((p) => String(p.id) === String(u.id))) out.people.push(pick(u)); };
+  await Promise.all([
+    ...r.emails.map(async (email) => {
+      const hit = (await lookupPeople(email)).find((u) => String(u.email || '').toLowerCase() === email);
+      if (hit) add(hit); else out.missing.push(email);
+    }),
+    ...r.names.map(async (n) => {
+      const typed = (n.first + (n.last ? ' ' + n.last : '')).trim();
+      const want = typed.toLowerCase();
+      const users = await lookupPeople(n.first);
+      const hits = users.filter((u) => {
+        const name = String(u.name || '').toLowerCase();
+        if (name === want || name.startsWith(want + ' ')) return true;
+        // "Bojan K" / a surname typed in full but a middle name in between
+        const parts = name.split(/\s+/);
+        return !!n.last && parts[0] === n.first.toLowerCase() && parts.slice(1).some((x) => x.startsWith(n.last.toLowerCase()));
+      });
+      if (hits.length === 1) add(hits[0]);
+      else if (hits.length > 1) out.choices.push({ typed, options: hits.slice(0, 6).map((u) => ({ ...pick(u), title: u.title || '' })) });
+      else out.missing.push(typed);
+    }),
+  ]);
+  // "for me and Arben": the requester is one of them. (Just "for me" changes
+  // nothing — a request is for you unless it names someone else.)
+  const others = out.people.filter((p) => String(p.id) !== String(self.id));
+  if (r.me && (others.length || out.choices.length || out.missing.length) && self.id != null && !out.people.some((p) => String(p.id) === String(self.id))) {
+    out.people.unshift(pick(self));
+  }
+  // Naming only yourself ("for Liridon Selmani" when that's you) is the default.
+  if (out.people.length === 1 && String(out.people[0].id) === String(self.id) && !out.choices.length && !out.missing.length) out.people = [];
+  return out;
 }
 
 
@@ -16223,8 +16225,8 @@ function dedupeGuides(list) {
   return (list || []).filter((c) => { const k = String(c.guide_id ?? c.id); if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
-// `quiet`: an earlier turn already said "No guide covers this yet" — a later
-// empty result says so in one line instead of repeating the whole card.
+// `quiet`: this empty result is the latest one, so the card under the thread
+// ("No guide covers this yet") speaks for it — nothing to show here.
 function AskTurn({ turn, isFirst, onOpenGuide, onRetry, quiet = false }) {
   if (turn.state === 'loading') {
     return <>
@@ -16284,13 +16286,11 @@ function AskTurn({ turn, isFirst, onOpenGuide, onRetry, quiet = false }) {
             })}
           </div>
         </div>
-      ) : quiet ? (
-        <p className="ask-nothing">Still nothing in the guides for that — the team can take it from here.</p>
-      ) : (
-        <div className="ask-card">
-          <div className="ask-card-title">No guide covers this yet</div>
-          <p className="ask-muted">That's useful to know — tell the team below and they'll sort it (and write the guide).</p>
-        </div>
+      ) : quiet ? null : (
+        // An earlier miss, now followed by more: one quiet line. (The latest
+        // miss says nothing here — the "No guide covers this yet" card below
+        // says it, with the ways to send it on.)
+        <p className="ask-nothing">Nothing in the guides for that.</p>
       )}
       {Array.isArray(turn.suggestions) && turn.suggestions.length > 0 && (
         <div className="ask-also">
@@ -16303,6 +16303,36 @@ function AskTurn({ turn, isFirst, onOpenGuide, onRetry, quiet = false }) {
         </div>
       )}
     </>
+  );
+}
+
+// The small icon stack on the right of each "send it to the team" choice —
+// the same look as "Browse apps" on Home, fanning out on hover:
+//   apps   — real catalog app icons + "+N" ("I need something")
+//   issues — everyday problem icons: laptop, Wi-Fi, sign-in, headset
+const WAY_ISSUE_KEYS = ['device', 'network', 'account', 'audio'];
+function WayStack({ kind }) {
+  const { preview, total } = useCatalogStackItems();
+  if (kind === 'issues') {
+    const topics = WAY_ISSUE_KEYS.map((k) => ISSUE_TOPICS.find((t) => t.key === k)).filter(Boolean);
+    return (
+      <span className="hc-tab-apps ask-way-stack" aria-hidden="true">
+        {topics.map(({ key, Glyph, bg, fg }) => (
+          <span key={key} className="hc-tab-app is-glyph" style={{ background: bg, color: fg }}><Glyph size={15} stroke={2.2} /></span>
+        ))}
+      </span>
+    );
+  }
+  if (!preview.length) return null;
+  return (
+    <span className="hc-tab-apps ask-way-stack" aria-hidden="true">
+      {preview.slice(0, 3).map((it) => (
+        <span key={it.id} className="hc-tab-app">
+          {it.icon_url ? <img src={it.icon_url} alt="" width="48" height="48" decoding="async" /> : it.name.charAt(0).toUpperCase()}
+        </span>
+      ))}
+      {total > 3 && <span className="hc-tab-app is-count">+{total - 3}</span>}
+    </span>
   );
 }
 
@@ -16557,7 +16587,6 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
   const [draft, setDraft] = React.useState('');
   const [outcome, setOutcome] = React.useState(null); // null | 'solved' | 'help'
   const [reasons, setReasons] = React.useState([]);
-  const [refine, setRefine] = React.useState(null); // a clarifying question { label, options }
   const composerRef = React.useRef(null);
   const endRef = React.useRef(null);
   // Triage (see needsTriage). phase: 'triage' while questions are up.
@@ -16667,35 +16696,13 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
   const outages = matchOutages(live.services, fullText);
   const ticketNum = extractTicketNumber(query);
 
-  // Narrow-it-down chips — only when the first answer came back weak. The AI
-  // question first; the built-in route questions if the AI isn't available.
-  const weak = first && first.state === 'done' && !(first.answer && first.answer.trim()) && dedupeGuides(first.citations).length === 0;
-  React.useEffect(() => {
-    // The built-in narrowing topics are IT's; an HR or Finance question would
-    // only be offered "Network, VPN or Wi-Fi" — skip them and go to the team.
-    if (!weak || turns.length > 1 || showApp || triageDone.length || guessTeam(query) !== 'it') { setRefine(null); return; }
-    let off = false;
-    (async () => {
-      let qn = null;
-      try {
-        const j = await ticketsApiJson('POST', '/api/help/clarify', { query });
-        qn = Array.isArray(j.questions) ? j.questions.find((x) => x && x.options && x.options.length >= 2) : null;
-      } catch { /* fall back below */ }
-      if (!qn) {
-        const r = routeFor(query);
-        qn = (r.questions || []).find((x) => x.type !== 'text' && x.options && x.options.length >= 2) || null;
-      }
-      if (!off) setRefine(qn);
-    })();
-    return () => { off = true; };
-  }, [weak, turns.length, showApp, query, triageDone.length]);
 
   const vote = (rating, why) => {
     const id = last && last.chatLogId;
     if (!id) return;
     ticketsApiJson('POST', `/api/chat/${id}/feedback`, { rating, ...(why && why.length ? { reasons: why } : {}) }).catch(() => {});
   };
-  const send = () => { const t = draft.trim(); if (!t) return; setDraft(''); setRefine(null); ask(t); };
+  const send = () => { const t = draft.trim(); if (!t) return; setDraft(''); ask(t); };
   const chat = () => ({
     turns: turns.filter((t) => t.state === 'done').map((t) => ({ q: t.display || t.q, citations: dedupeGuides(t.citations).map((c) => c.title) })),
     reasons,
@@ -16771,20 +16778,10 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
         <div className="ask-thread">
           {turns.map((t, i) => (
             <AskTurn key={t.id} turn={t} isFirst={i === 0} onOpenGuide={onOpenGuide} onRetry={() => { setTurns((ts) => ts.filter((x) => x.id !== t.id)); ask(t.q, t.display); }}
-              quiet={i > 0 && turns.slice(0, i).some((p) => p.state === 'done' && !(p.answer && p.answer.trim()) && dedupeGuides(p.citations).length === 0)} />
+              quiet={i === turns.length - 1} />
           ))}
         </div>
 
-        {settled && refine && turns.length === 1 && (
-          <div className="ask-refine">
-            <div className="ask-refine-label">Help me narrow it down — {refine.label}</div>
-            <div className="ask-refine-opts">
-              {refine.options.map((o) => (
-                <button key={o.id || o.label} type="button" className="ask-pill" onClick={() => { setRefine(null); ask(`${query}. ${refine.label} ${o.label}`, o.label); }}>{o.label}</button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {phase === 'answer' && settled && (
           <div className="ask-outcome" ref={endRef}>
@@ -16798,8 +16795,8 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
               <div className="ask-help">
                 {/* Sending it to a person: two plain choices, each saying when to
                     pick it, so nobody has to know what "custom request" means. */}
-                <div className="ask-help-title">Send it to the team</div>
-                <p className="ask-help-sub">Pick the one that fits. We’ll fill it in from this chat — you can check it before it’s sent.</p>
+                <div className="ask-help-title">{outcome === 'help' ? 'Send it to the team' : 'No guide covers this yet'}</div>
+                <p className="ask-help-sub">{outcome === 'help' ? 'Pick the one that fits.' : 'The team can sort it — pick the one that fits.'} We’ll fill it in from this chat, and you can check it before it’s sent.</p>
                 <div className="ask-ways">
                   {showApp && appPicks.length === 1 && (
                     <button type="button" className={'ask-way' + (suggest === 'app' ? ' is-suggested' : '')} onClick={() => onRequestItem(appPicks[0].id)}>
@@ -16819,6 +16816,7 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
                       <span className="ask-way-hint">Report an issue — an app, device, account or anything broken</span>
                     </span>
                     {suggest === 'issue' && <span className="ask-way-tag">Suggested</span>}
+                    <WayStack kind="issues" />
                     <IconArrow size={16} stroke={2.4} className="ask-way-go" />
                   </button>
                   <button type="button" className={'ask-way' + (suggest === 'request' ? ' is-suggested' : '')} onClick={customRequest}>
@@ -16828,6 +16826,7 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
                       <span className="ask-way-hint">Ask for access, a device, a letter, a change — anything new</span>
                     </span>
                     {suggest === 'request' && <span className="ask-way-tag">Suggested</span>}
+                    <WayStack kind="apps" />
                     <IconArrow size={16} stroke={2.4} className="ask-way-go" />
                   </button>
                 </div>
