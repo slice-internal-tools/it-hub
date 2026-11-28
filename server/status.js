@@ -465,7 +465,7 @@ function feedTag(block, names) {
 
 // Parse RSS <item>s or Atom <entry>s into { title, date, content } records,
 // newest-first as the feed presents them (capped so a huge feed can't blow up).
-function parseFeed(xml) {
+export function parseFeed(xml) {
   const isAtom = /<feed[\s>]/i.test(xml);
   const tag = isAtom ? 'entry' : 'item';
   const re = new RegExp(`<${tag}\\b[\\s\\S]*?<\\/${tag}>`, 'gi');
@@ -489,8 +489,15 @@ function parseFeed(xml) {
 const FEED_DOWN_RE = /\b(major outage|complete outage|total outage|service unavailable|is down|are down|are unavailable)\b/;
 const FEED_DEGRADED_RE = /\b(investigating|identified|monitoring|degraded|degradation|elevated|partial|disruption|outage|errors?|latency|slow|impact(ed|ing)?)\b/;
 const FEED_RESOLVED_RE = /\b(resolved|completed|operational|recovered|back to normal)\b/;
+// DevHelm-hosted status pages (Chowly moved there on 2026-11-11) put no
+// <strong> label in the body; the status and impact are written as
+// "Koala IU Ordering Issue — Resolved (none impact)". Without reading that,
+// a resolved incident looked active for the whole 3-day window, and the word
+// "impact" alone matched FEED_DEGRADED_RE.
+const DEVHELM_STATUS_RE = /[—–]\s*(investigating|identified|monitoring|update|resolved|completed|postmortem|scheduled|in progress|verifying)\b[^()]{0,40}\((none|minor|major|critical)\s+impact\)/i;
+const IMPACT_NOTE_RE = /\((none|minor|major|critical)\s+impact\)/gi;
 
-function classifyFeed(items, filter) {
+export function classifyFeed(items, filter) {
   if (!items.length) return { state: 'operational' };
   const sorted = items.slice().sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0));
   const now = Date.now();
@@ -511,10 +518,17 @@ function classifyFeed(items, filter) {
   }
   if (!scan.length) return { state: 'operational' };
   for (const it of scan) {
-    // The first <strong> is the most-recent update label on Statuspage feeds.
-    const head = ((it.content.match(/<strong>\s*([^<]+?)\s*<\/strong>/i) || [])[1] || it.title || '').toLowerCase();
+    // The first <strong> is the most-recent update label on Statuspage feeds;
+    // DevHelm feeds carry it as "— <Status> (<impact> impact)" instead.
+    const plain = stripTags(it.content);
+    const strong = (it.content.match(/<strong>\s*([^<]+?)\s*<\/strong>/i) || [])[1];
+    const devhelm = strong ? null : plain.match(DEVHELM_STATUS_RE);
+    const head = (strong || (devhelm && devhelm[1]) || it.title || '').toLowerCase();
+    const impact = devhelm ? devhelm[2].toLowerCase() : null;
     const title = (it.title || '').toLowerCase();
-    const text = `${head} ${title} ${stripTags(it.content)}`.toLowerCase();
+    // "(minor impact)" etc. is metadata, not incident wording — keep it out of
+    // the keyword match (the word "impact" alone used to read as degraded).
+    const text = `${head} ${title} ${plain.replace(IMPACT_NOTE_RE, ' ')}`.toLowerCase();
     // Resolved when the latest update label says so (Statuspage puts it in the
     // body as <strong>Resolved</strong>) OR the entry title is marked resolved
     // (Google prefixes its <title> with "RESOLVED:"). Either → this incident is
@@ -524,11 +538,15 @@ function classifyFeed(items, filter) {
     // "Scheduled" before it starts — once running the label is "In progress"
     // and the word lives in the title (Twilio "… SMS Carrier Maintenance").
     if ((/\b(maintenance|scheduled)\b/.test(head) || /\bmaintenance\b/.test(title)) && !FEED_DOWN_RE.test(text)) continue;
+    // A DevHelm notice marked "(none impact)" is informational (e.g. "status
+    // page has moved") — not an incident.
+    if (impact === 'none') continue;
     // Prefer the entry title, but many feeds (AWS) leave it blank and put the
     // detail in the body — fall back to the first line of the content so the
     // alert carries real information instead of a generic "incident".
     const note = it.title || firstLine(it.content) || null;
-    if (FEED_DOWN_RE.test(text))     return { state: 'down', state_note: note || 'Outage reported' };
+    if (impact === 'critical' || FEED_DOWN_RE.test(text)) return { state: 'down', state_note: note || 'Outage reported' };
+    if (impact === 'minor' || impact === 'major') return { state: 'degraded', state_note: note || 'Incident reported' };
     if (FEED_DEGRADED_RE.test(text)) return { state: 'degraded', state_note: note || 'Incident reported' };
     return { state: 'degraded', state_note: note || 'Active incident' }; // unresolved + recent, unknown words
   }
