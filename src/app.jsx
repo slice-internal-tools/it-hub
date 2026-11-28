@@ -1202,16 +1202,42 @@ function catalogItemTeam(item) {
 // "Goes to" — the team a request lands with, as one summary-card row.
 // `soon` marks a team that isn't taking requests here yet — only for the
 // free-form paths; a catalog item routed to a team's queue is live by definition.
-function GoesToRow({ teamKey, soon = false }) {
+// `onChange`: the team can be switched right here (IT / HR / Finance) — a
+// report Slice Help pre-filled has no team picker at the top, so a wrong
+// guess used to be unfixable. Catalog items pass no onChange: their queue is
+// set by the item.
+function GoesToRow({ teamKey, soon = false, onChange = null }) {
+  const [open, setOpen] = useState(false);
   const t = helpTeam(teamKey);
   const Icon = teamIcon(t.key);
+  const canChange = !!onChange && OPEN_TEAMS.length > 1;
   return (
     <div className="rqx-card-row">
       <span className="rqx-k">Goes to</span>
       <span className="rqx-goes">
         <span className="rqx-goes-ic" aria-hidden="true"><Icon size={16} stroke={2} /></span>
         <span className="rqx-goes-name">{t.label} team{soon && !t.live && <span className="tp-soon">Soon</span>}</span>
+        {canChange && !open && (
+          <button type="button" className="rqx-goes-change" onClick={() => setOpen(true)}
+            data-tip="Send it to a different team" aria-label="Send it to a different team">
+            <RqIcon name="swap" size={14} />
+          </button>
+        )}
       </span>
+      {canChange && open && (
+        <div className="rqx-team-seg" role="radiogroup" aria-label="Which team should get this?">
+          {OPEN_TEAMS.map((x) => {
+            const XIcon = teamIcon(x.key);
+            const on = x.key === t.key;
+            return (
+              <button key={x.key} type="button" role="radio" aria-checked={on} className={'rqx-team-opt' + (on ? ' is-on' : '')}
+                onClick={() => { onChange(x.key); setOpen(false); }}>
+                <XIcon size={14} stroke={2} /> {x.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -6127,7 +6153,7 @@ function NewTicketModal({ onClose, onCreated, draft = {}, asPage = false, onBrow
 
         <aside className="rqx-side" aria-label="Summary">
           <div className="rqx-card">
-            <GoesToRow teamKey={teamInfo.key} soon />
+            <GoesToRow teamKey={teamInfo.key} soon onChange={(k) => { setTeam(k); setError(''); }} />
             <div className="rqx-card-row">
               <span className="rqx-k">Kind</span>
               <div className="rep-kind" role="radiogroup" aria-label="Kind">
@@ -10468,7 +10494,8 @@ function CatalogRequestModal({ onClose, onCreated, initialItemId = null, initial
   const sidePanel = ({ approval }) => (
     <aside className="rqx-side" aria-label="Summary">
       <div className="rqx-card">
-        <GoesToRow teamKey={view === 'freeform' ? team : catalogItemTeam(item)} soon={view === 'freeform'} />
+        <GoesToRow teamKey={view === 'freeform' ? team : catalogItemTeam(item)} soon={view === 'freeform'}
+          onChange={view === 'freeform' ? (k) => { setTeam(k); setErr(''); } : null} />
         <div className="rqx-card-row">
           <span className="rqx-k">For</span>
           <span className="rqx-people">
@@ -11013,10 +11040,10 @@ function approverInitials(value) {
 // pill: ink outline, cream fill, hard shadow, lifting on hover like every other
 // clickable surface here. `quiet` is the de-emphasised variant for Undo, which
 // shouldn't compete with the primary path.
-function changeBtn(label, onClick, { quiet = false } = {}) {
+function changeBtn(label, onClick, { quiet = false, title } = {}) {
   return (
     <button type="button" onClick={onClick} className={'ap-change' + (quiet ? ' is-quiet' : '')}
-      title={label === 'Change' ? 'Change approver' : undefined}>
+      title={title !== undefined ? title : (label === 'Change' ? 'Change approver' : undefined)}>
       {/* Two-arrow swap glyph — says "route this elsewhere" faster than the
           label alone. It swings when hovered. In the narrow request side card
           the label hides (icon-only) so the approver's name and email get the room. */}
@@ -16253,19 +16280,9 @@ function AskTurn({ turn, isFirst, onOpenGuide, onRetry, quiet = false }) {
             {turn.mode === 'dev' && <span className="ask-dev">Dev preview · no AI locally</span>}
           </div>
           <div className="ask-md">{renderMarkdown(turn.answer, { stepStyle: 'cards' })}</div>
-          {sources.length > 0 && (
-            <div className="ask-sources">
-              <span className="ask-sources-label">From</span>
-              {sources.slice(0, 4).map((c) => {
-                const Icon = categoryIconFor(c.category);
-                return (
-                  <button key={c.guide_id} type="button" className="ask-source" onClick={() => onOpenGuide({ id: c.guide_id, title: c.title, category: c.category })}>
-                    <Icon size={13} stroke={2} /> <span>{c.title}</span> <IconArrow size={12} stroke={2.4} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {/* No source list under a written answer — the answer is the point.
+              (The server still returns only the guides it cites; the page uses
+              that to tell a guide-backed answer from one that needs the team.) */}
         </div>
       ) : sources.length > 0 ? (
         <div className="ask-card">
@@ -16730,7 +16747,11 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
   // Nothing useful came back (no answer, no guide): skip "Did that solve it?"
   // and go straight to the ways through — asking would only make them say no.
   const lastWeak = settled && last.state === 'done' && !(last.answer && last.answer.trim()) && dedupeGuides(last.citations).length === 0;
-  const stuck = outcome === 'help' || (outcome == null && lastWeak);
+  // A written answer that used no guide (e.g. "Time off is handled by the HR
+  // team…") already says "send it to the team" — so the ways to do that show
+  // straight away, instead of "Did that solve it?" first.
+  const noGuideAnswer = settled && last.state === 'done' && !!(last.answer && last.answer.trim()) && dedupeGuides(last.citations).length === 0;
+  const stuck = outcome === 'help' || (outcome == null && (lastWeak || noGuideAnswer));
   // Asked for something (not reporting a fault) and no app fits: a custom
   // request is the main way through; a report is the main one otherwise.
   // Which way to suggest — only when the words clearly say so. A vague "I need
@@ -16811,8 +16832,8 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
               <div className="ask-help">
                 {/* Sending it to a person: two plain choices, each saying when to
                     pick it, so nobody has to know what "custom request" means. */}
-                <div className="ask-help-title">{outcome === 'help' ? 'Send it to the team' : 'No guide covers this yet'}</div>
-                <p className="ask-help-sub">{outcome === 'help' ? 'Pick the one that fits.' : 'The team can sort it — pick the one that fits.'} We’ll fill it in from this chat, and you can check it before it’s sent.</p>
+                <div className="ask-help-title">{outcome === 'help' ? 'Send it to the team' : noGuideAnswer ? 'Send it to the ' + teamDisplayName(guessTeam(fullText)) : 'No guide covers this yet'}</div>
+                <p className="ask-help-sub">{outcome === 'help' || noGuideAnswer ? 'Pick the one that fits.' : 'The team can sort it — pick the one that fits.'} We’ll fill it in from this chat, and you can check it before it’s sent.</p>
                 <div className="ask-ways">
                   {showApp && appPicks.length === 1 && (
                     <button type="button" className={'ask-way' + (suggest === 'app' ? ' is-suggested' : '')} onClick={() => onRequestItem(appPicks[0].id)}>
@@ -16832,7 +16853,8 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
                       <span className="ask-way-hint">Report an issue — an app, device, account or anything broken</span>
                     </span>
                     {suggest === 'issue' && <span className="ask-way-tag">Suggested</span>}
-                    <WayStack kind="issues" />
+                    {/* IT's apps and devices — not shown on an HR or Finance question. */}
+                    {guessTeam(fullText) === 'it' && <WayStack kind="issues" />}
                     <IconArrow size={16} stroke={2.4} className="ask-way-go" />
                   </button>
                   <button type="button" className={'ask-way' + (suggest === 'request' ? ' is-suggested' : '')} onClick={customRequest}>
@@ -16842,7 +16864,7 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
                       <span className="ask-way-hint">Ask for access, a device, a letter, a change — anything new</span>
                     </span>
                     {suggest === 'request' && <span className="ask-way-tag">Suggested</span>}
-                    <WayStack kind="apps" />
+                    {guessTeam(fullText) === 'it' && <WayStack kind="apps" />}
                     <IconArrow size={16} stroke={2.4} className="ask-way-go" />
                   </button>
                 </div>

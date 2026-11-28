@@ -2651,7 +2651,7 @@ app.post('/api/chat', requireBotOrUser, async (req, res, next) => {
             max_tokens: withThinkingRoom(1024),
             system:
               "You are Slice Help, the help assistant for Slice employees (Slice is the pizzeria platform). Slice Help covers three teams: **the IT Team** (devices, apps, accounts, access), **the HR team** (pay, time off, benefits, letters, contracts) and **the Finance team** (expenses, invoices, corporate cards, reimbursements). Answer using ONLY the <knowledge_base> excerpts in the user message. Cite sources with [N] notation matching excerpt headers.\n\n" +
-              "**Accuracy rule — non-negotiable.** A wrong answer here can cost someone money, leave or access, so never fill gaps from general knowledge. If the excerpts don't clearly answer the question, say so in one sentence and name the team that handles it (the IT Team, the HR team or the Finance team), and tell them they can send it to that team right here using the options under your answer. In that case do NOT give any of: amounts, percentages, dates, deadlines, entitlements, policy rules, eligibility, names of people, email addresses, phone numbers, links, or steps. Never say you can only help with IT, never say you can't help with HR or Finance, and never send people elsewhere. Never claim you did something (submitted a ticket, made a change, contacted someone) — you can't.\n\n" +
+              "**Accuracy rule — non-negotiable.** A wrong answer here can cost someone money, leave or access, so never fill gaps from general knowledge. If the excerpts don't clearly answer the question, say so in one plain sentence (e.g. “There’s no guide for this yet.”) — never mention excerpts, a knowledge base, or how you work — then name the team that handles it (the IT Team, the HR team or the Finance team), and tell them they can send it to that team right here using the options under your answer. In that case do NOT give any of: amounts, percentages, dates, deadlines, entitlements, policy rules, eligibility, names of people, email addresses, phone numbers, links, or steps. Never say you can only help with IT, never say you can't help with HR or Finance, and never send people elsewhere. Never claim you did something (submitted a ticket, made a change, contacted someone) — you can't.\n\n" +
               "Slice environment — assume these unless the user says otherwise:\n" +
               "- Devices: MacBooks (Apple Silicon) and Windows laptops/desktops are both common.\n" +
               "- MDM: **Jamf** provisions MacBooks; **Microsoft Intune** provisions Windows machines. The IT Team uses these to push apps, policies, and updates.\n" +
@@ -2814,12 +2814,26 @@ app.post('/api/chat', requireBotOrUser, async (req, res, next) => {
       if (answer) mode = 'dev';
     }
 
+    // Sources shown under a written answer are the guides it actually cites
+    // ([N]), not everything the search pulled in — an HR answer used to list
+    // four unrelated VPN / Wi-Fi guides as "From". An answer that cites none
+    // (no guide covers it) shows none, and the page offers the team instead.
+    // Retrieval-only / dev modes keep the full list: there it IS the answer.
+    let shownCitations = citations;
+    if (mode === 'llm' || mode === 'rules') {
+      const cited = new Set();
+      for (const m of String(answer || '').matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)) {
+        for (const n of m[1].split(/\s*[,–-]\s*/)) cited.add(Number(n));
+      }
+      shownCitations = citations.filter((c) => cited.has(c.index));
+    }
+
     // retrieved_chunk_ids is INT[]; index chunk ids are "guideId:n" strings.
     const chunkIds = matches.map((r) => r.chunk_id).filter((x) => Number.isInteger(x));
     const log = await pool.query(
       `INSERT INTO chat_logs (query, answer, retrieved_chunk_ids, citations, mode, source)
        VALUES ($1, $2, $3, $4::jsonb, $5, $6) RETURNING id`,
-      [query, answer, chunkIds, JSON.stringify(citations), mode,
+      [query, answer, chunkIds, JSON.stringify(shownCitations), mode,
         req.user?._bot ? 'bot' : String(req.body.source || 'portal').slice(0, 30)],
     );
 
@@ -2827,7 +2841,7 @@ app.post('/api/chat', requireBotOrUser, async (req, res, next) => {
       chat_log_id: log.rows[0].id,
       mode,
       answer,
-      citations,
+      citations: shownCitations,
       suggestions,
       usage,
     });
