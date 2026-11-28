@@ -41,7 +41,9 @@ function detectAccessRequest(text) {
  */
 function matchCatalogItem(catalog, text) {
   if (!Array.isArray(catalog) || !catalog.length) return { best: null, strong: false, candidates: [] };
-  const { candidates, terms } = matchCatalogText(catalog, text, { limit: 5 });
+  // Every real match, not just the top few: "GitHub access" fits a dozen
+  // GitHub orgs, and the page offers them all (a few up front, then "See all").
+  const { candidates, terms } = matchCatalogText(catalog, text, { limit: 60 });
   const best = candidates[0] || null;
   return {
     best,

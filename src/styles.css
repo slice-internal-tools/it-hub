@@ -2684,6 +2684,13 @@ html, body { height: 100vh; overflow: hidden; margin: 0; padding: 0; scrollbar-g
 .ask-app-row:hover .ask-app-row-go, .ask-app-row:focus-visible .ask-app-row-go { color: #FFFFFF; background: #211E1E; }
 .ask-app-row-go svg { transition: transform .14s cubic-bezier(.22,.61,.36,1); }
 .ask-app-row:hover .ask-app-row-go svg { transform: translateX(2px); }
+/* "See all 12 GitHub options" — the rest of the matches, in the catalog. */
+.ask-app-more { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 4px; padding: 10px 12px; border: 0; border-radius: 12px; background: transparent;
+  cursor: pointer; font: 700 14px/1.2 'Archivo', sans-serif; color: #211E1E; text-align: left; transition: background .12s ease; }
+.ask-app-more:hover { background: #F4F0E8; }
+.ask-app-more svg { color: #78684C; transition: transform .14s cubic-bezier(.22,.61,.36,1); }
+.ask-app-more:hover svg { color: #211E1E; transform: translateX(2px); }
+.ask-app-more:focus-visible { outline: 2px solid #211E1E; outline-offset: -2px; }
 .ask-app-note { display: flex; align-items: center; gap: 8px; margin: 8px 12px 4px; font-size: 13px; color: #4A3F2E; }
 .ask-app-note::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .ask-app-note.is-warn::before { background: #E08A1E; }

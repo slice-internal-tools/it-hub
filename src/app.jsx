@@ -16140,8 +16140,9 @@ function buildInstantRows({ text, catalog, guides, services }) {
       c._confidence === 'strong'
       || (i === 0 && c._confidence === 'likely')
       || (c._confidence === 'likely' && det.isRequest),
-    ).slice(0, 3);
-    for (const a of apps) rows.push({ kind: 'app', key: 'a:' + a.id, item: a });
+    );
+    for (const a of apps.slice(0, 3)) rows.push({ kind: 'app', key: 'a:' + a.id, item: a });
+    if (apps.length > 3) rows.push({ kind: 'browse', key: 'browse-all', label: (m.terms || []).join(' ') || q, count: apps.length, word: sharedNameWord(apps) });
   }
   for (const g of matchGuidesByTitle(guides, q, 3)) rows.push({ kind: 'guide', key: 'g:' + g.id, guide: g });
   if (det.isRequest && !rows.some((r) => r.kind === 'app')) {
@@ -16224,8 +16225,8 @@ function InstantPanel({ rows, active, onHover, onPick, id }) {
               {r.kind === 'browse' && <>
                 <span className="instant-ic"><IconKey size={15} stroke={2} /></span>
                 <span className="instant-main">
-                  <span className="instant-title">Find it in the service catalog</span>
-                  <span className="instant-sub">Every app and service you can request</span>
+                  <span className="instant-title">{r.count ? `See all ${r.count} ${r.word ? r.word + ' ' : ''}options` : 'Find it in the service catalog'}</span>
+                  <span className="instant-sub">{r.count ? 'Opens the catalog, already searched' : 'Every app and service you can request'}</span>
                 </span>
                 <span className="instant-go">Browse <IconArrow size={13} stroke={2.4} /></span>
               </>}
@@ -16326,6 +16327,13 @@ function AskTurn({ turn, isFirst, onOpenGuide, onRetry, quiet = false }) {
   );
 }
 
+// "GitHub" when every item is a GitHub something ("GitHub - Slice", "GitHub -
+// Ops"…), so "See all 12 GitHub options" can say what they are.
+function sharedNameWord(items) {
+  const first = String((items[0] && items[0].name) || '').split(/[\s\-–—:/]+/)[0];
+  return first && items.every((it) => String(it.name || '').toLowerCase().startsWith(first.toLowerCase())) ? first : '';
+}
+
 // The small icon stack on the right of each "send it to the team" choice —
 // the same look as "Browse apps" on Home, fanning out on hover:
 //   apps   — real catalog app icons + "+N" ("I need something")
@@ -16359,7 +16367,7 @@ function WayStack({ kind }) {
 // The app(s) a request points at, above the answer. One strong match is a
 // single card with one button; a request that fits a few apps lists them —
 // each one click from its form — instead of guessing between them.
-function AppMatchCard({ items, single, onRequest, onBrowse }) {
+function AppMatchCard({ items, total = 0, relatedWord = '', single, onRequest, onBrowse }) {
   const approval = (it) => (
     <span className={'ask-chip' + (catalogNeedsApproval(it) ? ' is-warn' : ' is-ok')}>
       {catalogNeedsApproval(it) ? 'Needs manager approval' : 'No approval needed'}
@@ -16378,7 +16386,9 @@ function AppMatchCard({ items, single, onRequest, onBrowse }) {
           </div>
           <div className="ask-app-meta">
             {approval(item)}
-            <span className="ask-app-others">Not it? <button type="button" className="ask-link" onClick={onBrowse}>Browse the catalog</button></span>
+            <span className="ask-app-others">Not it? <button type="button" className="ask-link" onClick={onBrowse}>
+              {total > 1 ? `See all ${total} ${relatedWord ? relatedWord + ' ' : ''}options` : 'Browse the catalog'}
+            </button></span>
           </div>
         </div>
         <button type="button" className="ask-btn is-primary ask-app-cta" onClick={() => onRequest(item)}>
@@ -16415,6 +16425,11 @@ function AppMatchCard({ items, single, onRequest, onBrowse }) {
           </button>
         ))}
       </div>
+      {total > items.length && (
+        <button type="button" className="ask-app-more" onClick={onBrowse}>
+          See all {total} {relatedWord ? relatedWord + ' ' : ''}options <IconArrow size={14} stroke={2.4} />
+        </button>
+      )}
       {allSame && (
         <p className={'ask-app-note' + (needs[0] ? ' is-warn' : ' is-ok')}>
           {needs[0]
@@ -16726,8 +16741,12 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
   // The apps to offer: a strong match alone; otherwise the solid ones (the top
   // 'likely' always, more of them when the words read as a request), max 3.
   const sole = soleMatch(appMatch);
-  const appPicks = det.isProblem || notARequest(fullText) ? [] : sole ? [sole] : appMatch.candidates.filter((c, i) =>
-    c._confidence === 'strong' || (c._confidence === 'likely' && (i === 0 || wants))).slice(0, 3);
+  const related = det.isProblem || notARequest(fullText) ? [] : appMatch.candidates.filter((c, i) =>
+    c._confidence === 'strong' || (c._confidence === 'likely' && (i === 0 || wants)));
+  const allPicks = sole ? [sole] : related;
+  // A few up front; the rest one click away in the catalog, already searched.
+  // (Even an exact match like "GitHub" offers its siblings: "See all 10".)
+  const appPicks = allPicks.slice(0, 6);
   const showApp = appPicks.length > 0 && (appMatch.strong || wants);
   const outages = matchOutages(live.services, fullText);
   const ticketNum = extractTicketNumber(query);
@@ -16790,6 +16809,8 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
         {showApp && (
           <AppMatchCard
             items={appPicks}
+            total={sole ? related.length : allPicks.length}
+            relatedWord={sharedNameWord(related)}
             single={!!sole}
             onRequest={(it) => onRequestItem(it.id)}
             onBrowse={() => onBrowseCatalog((appMatch.terms || []).join(' '))} />
