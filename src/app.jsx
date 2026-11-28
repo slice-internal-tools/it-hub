@@ -418,7 +418,7 @@ const RELATED = {
     { id: "REQ‑3210", title: "Studio Display for new hire",       status: "Shipped",   when: "1d ago", similar: 0.86 },
   ],
   general: [
-    { id: "INC‑5018", title: "Zoom launcher crashes on join",     status: "Investigating", when: "2h ago", similar: 0.64 },
+    { id: "INC‑5018", title: "Google Meet camera not detected",  status: "Investigating", when: "2h ago", similar: 0.64 },
   ],
 };
 
@@ -428,7 +428,7 @@ const STATUS = [
   { name: "GitHub",       vendor: "Source",      domain: "github.com",            state: "operational", uptime: 99.99, latency: "89ms" },
   { name: "Google",       vendor: "Workspace",   domain: "google.com",            state: "degraded",    uptime: 97.8,  latency: "—", note: "Calendar invites delayed" },
   { name: "Slack",        vendor: "Chat",        domain: "slack.com",             state: "operational", uptime: 99.97, latency: "54ms" },
-  { name: "Zoom",         vendor: "Meetings",    domain: "zoom.us",               state: "operational", uptime: 99.94, latency: "112ms" },
+  { name: "Google Meet",  vendor: "Meetings",    domain: "meet.google.com",       state: "operational", uptime: 99.94, latency: "112ms" },
 ];
 
 Object.assign(window, {
@@ -622,14 +622,17 @@ const TEAMWORD_KEY = () => 'slicehelp.teamword.v1:' + String((typeof window !== 
 // types, holds, erases, moves on; it stops the moment there's text in the
 // box. Screen readers get the plain instruction (aria-hidden here).
 // With reduced motion it just swaps the line every few seconds.
+// Two show requesting for other people ("for me and Liridon", "for Liridon
+// and Bojan") — the thing people don't expect a search box to do.
 const HELP_EXAMPLES = [
   'Describe a problem, ask a question, or name an app you need…',
-  'Zoom keeps freezing on my calls',
+  'Google Meet keeps freezing on my calls',
   'Can I get Figma for my team?',
-  'I need a laptop for a new starter',
-  'Slack access for two new colleagues',
   'How many vacation days do I have left?',
+  'I need a laptop for a new starter',
+  'Slack access for me and Liridon',
   'Where do I send my expense report?',
+  'GitHub access for Liridon and Bojan',
   'My VPN won’t connect from home',
 ];
 function PlaceholderTicker({ hidden }) {
@@ -1150,7 +1153,7 @@ const QuickAccess = [
 const HELP_TEAMS = [
   { key: "it",      label: "IT",      prefix: "IT",  icon: "laptop", blurb: "Devices, apps & access", live: true,
     subject: "e.g. Access to Figma", details: "Why you need it, and by when…",
-    issue: "e.g. Zoom won’t open after the latest update" },
+    issue: "e.g. My camera won’t work in Google Meet" },
   { key: "hr",      label: "HR",      prefix: "HR",  icon: "people", blurb: "Time off, pay & benefits", live: true,
     subject: "e.g. Employment verification letter", details: "What you need, and by when…",
     issue: "e.g. My payslip is missing overtime" },
@@ -7175,7 +7178,7 @@ const ISSUE_TOPICS = [
   { key: 'network',  label: 'Wi-Fi',           re: /wi-?fi|wireless|internet|network|ethernet|router|no connection|offline|dns\b/, Glyph: IconWifi, bg: '#E7F5EC', fg: '#0F766E' },
   { key: 'email',    label: 'Email',           re: /outlook|e-?mail|\bmail\b|inbox|gmail|calendar|invite/, Glyph: IconMail, bg: '#E6EEF9', fg: '#1C4E8C' },
   { key: 'slack',    label: 'Slack',           re: /\bslack\b|huddle/, Glyph: IconSlack, bg: '#E6EEF9', fg: '#6B2367' },
-  { key: 'audio',    label: 'Audio & video',   re: /headset|headphone|\bmic\b|microphone|audio|sound|speaker|jabra|webcam|camera|\bccp\b|zoom call/, Glyph: IconHeadset, bg: '#F4F0E8', fg: '#9A4A00' },
+  { key: 'audio',    label: 'Audio & video',   re: /headset|headphone|\bmic\b|microphone|audio|sound|speaker|jabra|webcam|camera|\bccp\b|google meet|zoom call/, Glyph: IconHeadset, bg: '#F4F0E8', fg: '#9A4A00' },
   { key: 'display',  label: 'Display',         re: /monitor|display|screen|\bdock\b|docking|hdmi|usb-?c|flicker|projector/, Glyph: IconMonitor, bg: '#E6EEF9', fg: '#3E4C5E' },
   { key: 'printer',  label: 'Printer',         re: /printer|print|scanner|scan\b|toner/, Glyph: IconPrinter, bg: '#F4F0E8', fg: '#4A3F2E' },
   { key: 'phone',    label: 'Phone',           re: /iphone|android|mobile|phone|\bipad\b|tablet/, Glyph: IconPhone, bg: '#E7F5EC', fg: '#0A6E31' },
