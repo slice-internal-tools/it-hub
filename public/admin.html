@@ -298,6 +298,18 @@
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; box-shadow: var(--shadow-sm); }
     .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
     .card-title { font-size: 14px; font-weight: 700; letter-spacing: -0.005em; margin: 0; }
+    .model-picker { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+    .model-opt { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; background: var(--canvas); transition: background .12s, border-color .12s; }
+    .model-opt:hover { background: var(--hover); }
+    .model-opt.is-on { border-color: var(--ink); background: var(--hover); }
+    .model-opt input { accent-color: var(--ink); margin: 0; }
+    .model-opt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .model-opt-name { font-size: 13px; font-weight: 700; color: var(--ink); }
+    .model-opt-note { font-size: 12px; color: var(--ink-3); }
+    .model-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .model-test-msg { font-size: 12px; color: var(--ink-3); }
+    .model-ok { color: var(--pos); font-weight: 600; }
+    .model-err { color: var(--neg); }
     .card-subtitle { font-size: 12.5px; color: var(--ink-3); margin: 2px 0 0; font-weight: 500; }
 
     /* ============== STAT CARDS ============== */
@@ -5035,6 +5047,68 @@ function renderStatus(root) {
 }
 
 // =========== SYSTEM ===========
+// Admin → System → Chat (LLM): pick the Claude model Slice Help answers with.
+// Saved server-side (portal_settings) and live at once — no deploy.
+async function mountModelPicker() {
+  const box = document.getElementById('aiModelPicker');
+  if (!box) return;
+  let st;
+  try {
+    const r = await fetch('/api/admin/ai');
+    if (!r.ok) throw new Error(r.status);
+    st = await r.json();
+  } catch (e) {
+    box.innerHTML = `<div class="text-3" style="font-size:12.5px;">Couldn’t load the model setting (${esc(String(e.message || e))}).</div>`;
+    return;
+  }
+  const draw = (testMsg = '') => {
+    const current = st.models.find((m) => m.id === st.model);
+    box.innerHTML = `
+      ${st.models.map((m) => `
+        <label class="model-opt${m.id === st.model ? ' is-on' : ''}">
+          <input type="radio" name="aiModel" value="${esc(m.id)}" ${m.id === st.model ? 'checked' : ''}>
+          <span class="model-opt-main"><span class="model-opt-name">${esc(m.label)}</span><span class="model-opt-note">${esc(m.note)}</span></span>
+          ${m.id === st.server_default ? '<span class="badge neutral">Server default</span>' : ''}
+        </label>`).join('')}
+      <div class="model-foot">
+        <button type="button" class="btn ghost sm" id="aiModelTest">Test ${esc(current ? current.label : st.model)}</button>
+        ${st.source === 'admin'
+          ? `<button type="button" class="btn ghost sm" id="aiModelReset">Use server default</button>`
+          : ''}
+        <span class="model-test-msg" aria-live="polite">${testMsg}</span>
+      </div>`;
+    box.querySelectorAll('input[name="aiModel"]').forEach((el) => el.addEventListener('change', () => save(el.value)));
+    const t = document.getElementById('aiModelTest'); if (t) t.addEventListener('click', test);
+    const rs = document.getElementById('aiModelReset'); if (rs) rs.addEventListener('click', () => save(''));
+  };
+  const save = async (model) => {
+    try {
+      const r = await fetch('/api/admin/ai', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.status);
+      st = j;
+      if (state.health) state.health.chat_model = st.model;
+      const m = st.models.find((x) => x.id === st.model);
+      toast(`Slice Help now answers with ${m ? m.label : st.model}`, 'ok');
+      draw();
+    } catch (e) {
+      toast(`Couldn’t change the model: ${e.message}`, 'err');
+      draw();
+    }
+  };
+  const test = async () => {
+    draw('Testing…');
+    try {
+      const r = await fetch('/api/admin/ai/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: st.model }) });
+      const j = await r.json();
+      draw(j.ok ? `<span class="model-ok">✓ Works — replied in ${(j.ms / 1000).toFixed(1)}s</span>` : `<span class="model-err">${esc(j.error || 'Didn’t work')}</span>`);
+    } catch (e) {
+      draw(`<span class="model-err">${esc(e.message)}</span>`);
+    }
+  };
+  draw();
+}
+
 function renderSystem(root) {
   const h = state.health || {};
   const s = state.stats || { counts: {} };
@@ -5051,7 +5125,7 @@ function renderSystem(root) {
       </div>
       <div class="card">
         <div class="card-head"><h2 class="card-title">Chat (LLM)</h2></div>
-        <div class="between" style="margin-bottom:8px;"><span>Model</span><strong>${esc(h.chat_model || '—')}</strong></div>
+        <div id="aiModelPicker" class="model-picker" role="radiogroup" aria-label="Claude model"><div class="text-3" style="font-size:12.5px;">Loading models…</div></div>
         <div class="between" style="margin-bottom:8px;"><span>Claude API</span>${(h.has_anthropic_key || h.slicedesk_proxy) ? `<span class="badge pos">${h.slicedesk_proxy ? 'Slicedesk proxy' : 'Direct (key)'}</span>` : '<span class="badge neutral">Not set</span>'}</div>
         <div class="text-3" style="font-size:12.5px;margin-top:8px;">${(h.has_anthropic_key || h.slicedesk_proxy) ? `LLM mode active — answers are synthesized using retrieved chunks as context${h.slicedesk_proxy ? '. Calls go through slicedesk\'s /api/ai/proxy so the API key + billing live there' : ''}.` : 'Retrieval-only mode — chat returns top guides without a generated answer. Set SLICEDESK_API_URL to enable Claude synthesis via the slicedesk proxy.'}</div>
       </div>
@@ -5076,6 +5150,7 @@ function renderSystem(root) {
       </div>
     </div>
   `;
+  mountModelPicker();
 }
 
 // =========== EDITOR (NEW / EDIT) ===========

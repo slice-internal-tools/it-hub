@@ -42,7 +42,7 @@ services:
       - ./server/.module-state.json:/app/.module-state.json:ro
     environment:
       - DATABASE_URL=postgresql://portal2:portal2@it-hub-postgres:5432/portal2
-      - CHAT_MODEL=${CHAT_MODEL:-claude-sonnet-4-5}
+      - CHAT_MODEL=${CHAT_MODEL:-claude-sonnet-5-5}
       # Auth mode: 'dual' accepts the iframe hub_token when embedded AND the
       # slicedesk cookie when /portal is opened directly — so /portal keeps
       # working both ways. ('hub' = token only; 'slicedesk' = cookie only.)

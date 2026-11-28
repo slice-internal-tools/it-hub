@@ -278,3 +278,14 @@ CREATE INDEX IF NOT EXISTS portal_notifications_user_idx
   ON portal_notifications (user_id, event_at DESC) WHERE dismissed_at IS NULL;
 CREATE INDEX IF NOT EXISTS portal_notifications_unread_idx
   ON portal_notifications (user_id, ticket_id) WHERE read_at IS NULL AND dismissed_at IS NULL;
+
+-- ── Portal settings ─────────────────────────────────────────────────────────
+-- Small admin-editable values that must survive restarts and deploys. First
+-- user: `chat_model` — the Claude model chosen on Admin → System, which wins
+-- over the CHAT_MODEL env default so the model can change without a deploy.
+CREATE TABLE IF NOT EXISTS portal_settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT NOT NULL,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

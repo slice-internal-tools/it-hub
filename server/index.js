@@ -26,7 +26,32 @@ const PORT = Number(process.env.PORT) || 3001;
 // Claude calls are proxied to slicedesk's /api/ext/ai/proxy — it-hub never holds
 // its own Anthropic key. CHAT_MODEL is sent in the proxy payload so the LLM
 // version can be tuned per-app without re-deploying slicedesk.
-const CHAT_MODEL = process.env.CHAT_MODEL || 'claude-sonnet-4-5';
+// The model chosen on Admin → System (portal_settings.chat_model) wins; then the
+// CHAT_MODEL env; then the default. `let` so a save takes effect at once.
+const CHAT_MODEL_DEFAULT = process.env.CHAT_MODEL || 'claude-sonnet-5-5';
+let CHAT_MODEL = CHAT_MODEL_DEFAULT;
+let CHAT_MODEL_SOURCE = 'server'; // 'server' | 'admin'
+// Offered in the admin picker. The proxy passes the id straight to Anthropic.
+const CHAT_MODELS = [
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', note: 'Recommended — fast, strong answers' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: 'Best answers, slower and pricier' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: 'Fastest and cheapest' },
+  { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5', note: 'Previous model' },
+];
+// Sonnet 5.5 thinks before it answers (adaptive thinking is on by default) and
+// those thinking tokens count against max_tokens. SliceDesk's proxy forwards
+// only model / max_tokens / system / messages — no effort or thinking setting —
+// so every call gets room to think on top of the answer it needs, or a short
+// answer budget (400–700) could be spent thinking and come back cut off or
+// empty. Capped at the proxy's own per-call ceiling (ANTHROPIC_MAX_TOKENS,
+// 4096 by default); you're only billed for tokens actually generated.
+// Older models (Sonnet 4.5) don't think by default and keep their exact budgets.
+const THINKING_ROOM = 2048;
+const PROXY_MAX_TOKENS = Number(process.env.AI_PROXY_MAX_TOKENS) || 4096;
+const THINKS_BY_DEFAULT = /^claude-(?:(?:sonnet|opus|haiku)-5|fable|mythos)/i;
+const withThinkingRoom = (answerTokens, model = CHAT_MODEL) => (THINKS_BY_DEFAULT.test(String(model))
+  ? Math.min(answerTokens + THINKING_ROOM, PROXY_MAX_TOKENS)
+  : answerTokens);
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://portal2:portal2@postgres:5432/portal2';
 // Image upload URLs go straight into <img src="">, which bypasses the
 // client-side fetch/XHR prefix shim, so the URL must already contain
@@ -53,6 +78,7 @@ async function initDb() {
     try {
       await pool.query(schema);
       console.log('[server] DB schema ready (FTS mode)');
+      await loadChatModel();
       return;
     } catch (e) {
       console.log(`[server] DB not ready (${e.message}), retry ${i + 1}/30`);
@@ -60,6 +86,19 @@ async function initDb() {
     }
   }
   throw new Error('DB never became ready');
+}
+
+// The admin's model pick, if any (see CHAT_MODEL above). A row that isn't one
+// of CHAT_MODELS (removed from the list since) is ignored, not used blindly.
+async function loadChatModel() {
+  try {
+    const r = await pool.query("SELECT value FROM portal_settings WHERE key = 'chat_model'");
+    const v = r.rows[0] && r.rows[0].value;
+    if (v && CHAT_MODELS.some((m) => m.id === v)) { CHAT_MODEL = v; CHAT_MODEL_SOURCE = 'admin'; }
+    else { CHAT_MODEL = CHAT_MODEL_DEFAULT; CHAT_MODEL_SOURCE = 'server'; }
+  } catch (e) {
+    console.warn('[server] could not read chat_model setting:', e.message);
+  }
 }
 
 function fixedChunks(text, size, overlap) {
@@ -1659,7 +1698,7 @@ async function callClaudeProxy(req, { system, messages, max_tokens = 1024 }) {
   const upstream = await aiProxyFetch(req, {
     method: 'POST',
     headers: aiProxyHeaders(req),
-    body: JSON.stringify({ model: CHAT_MODEL, max_tokens, system, messages }),
+    body: JSON.stringify({ model: CHAT_MODEL, max_tokens: withThinkingRoom(max_tokens), system, messages }),
   });
   if (!upstream.ok) {
     const body = await upstream.text().catch(() => '');
@@ -1671,6 +1710,64 @@ async function callClaudeProxy(req, { system, messages, max_tokens = 1024 }) {
   // max_tokens (a truncated JSON draft is unusable, not "a shorter draft").
   return { text, usage: j.usage || null, stop_reason: j.stop_reason || null };
 }
+
+// ── Admin → System: which Claude model Slice Help uses ─────────────────────
+function chatModelState() {
+  return {
+    model: CHAT_MODEL,
+    source: CHAT_MODEL_SOURCE,
+    server_default: CHAT_MODEL_DEFAULT,
+    models: CHAT_MODELS,
+    connected: !!process.env.SLICEDESK_API_URL,
+  };
+}
+app.get('/api/admin/ai', requireSliceAdmin, (req, res) => res.json(chatModelState()));
+// { model: '<id>' } picks one; { model: '' } goes back to the server default.
+app.put('/api/admin/ai', requireSliceAdmin, async (req, res, next) => {
+  try {
+    const model = String((req.body && req.body.model) || '').trim();
+    if (model && !CHAT_MODELS.some((m) => m.id === model)) {
+      return res.status(400).json({ error: `“${model}” isn’t one of the available models.` });
+    }
+    if (model) {
+      await pool.query(
+        `INSERT INTO portal_settings (key, value, updated_by, updated_at) VALUES ('chat_model', $1, $2, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [model, (req.user && (req.user.email || req.user.name || req.user.id)) || null],
+      );
+    } else {
+      await pool.query("DELETE FROM portal_settings WHERE key = 'chat_model'");
+    }
+    await loadChatModel();
+    res.json(chatModelState());
+  } catch (e) { next(e); }
+});
+// One tiny call through the same proxy chat uses — proves a model works before
+// people's questions hit it.
+app.post('/api/admin/ai/test', requireSliceAdmin, async (req, res) => {
+  const model = String((req.body && req.body.model) || '').trim() || CHAT_MODEL;
+  if (!CHAT_MODELS.some((m) => m.id === model)) return res.status(400).json({ ok: false, error: 'Unknown model.' });
+  if (!process.env.SLICEDESK_API_URL) {
+    return res.json({ ok: false, error: 'Not connected to SliceDesk here, so there’s nothing to test against. This works on the live portal.' });
+  }
+  const t0 = Date.now();
+  try {
+    const upstream = await aiProxyFetch(req, {
+      method: 'POST',
+      headers: aiProxyHeaders(req),
+      body: JSON.stringify({ model, max_tokens: withThinkingRoom(16, model), messages: [{ role: 'user', content: 'Reply with the single word: ready' }] }),
+    });
+    const j = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      const msg = String(j.error || upstream.status);
+      return res.json({ ok: false, error: /not_found|model/i.test(msg) ? `SliceDesk couldn’t use ${model}.` : `SliceDesk said: ${msg.slice(0, 160)}` });
+    }
+    const reply = (j.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+    res.json({ ok: true, model: j.model || model, reply: reply.slice(0, 40), ms: Date.now() - t0 });
+  } catch (e) {
+    res.json({ ok: false, error: 'Couldn’t reach SliceDesk: ' + String(e.message || e).slice(0, 160) });
+  }
+});
 
 app.post('/api/ai-edit', requireSliceAdmin, async (req, res, next) => {
   const { action, text, title, imageDataUrl } = req.body ?? {};
@@ -2551,7 +2648,7 @@ app.post('/api/chat', requireBotOrUser, async (req, res, next) => {
           headers: aiProxyHeaders(req),
           body: JSON.stringify({
             model: CHAT_MODEL,
-            max_tokens: 1024,
+            max_tokens: withThinkingRoom(1024),
             system:
               "You are the IT-support assistant for Slice (the pizzeria platform). Answer using ONLY the <knowledge_base> excerpts in the user message. Cite sources with [N] notation matching excerpt headers.\n\n" +
               "Slice environment — assume these unless the user says otherwise:\n" +
@@ -2628,7 +2725,7 @@ app.post('/api/chat', requireBotOrUser, async (req, res, next) => {
           headers: aiProxyHeaders(req),
           body: JSON.stringify({
             model: CHAT_MODEL,
-            max_tokens: 500,
+            max_tokens: withThinkingRoom(500),
             system:
               "You are the IT-support assistant for Slice, replying in Slack. No IT guide matched this message.\n" +
               "Follow the admin-configured rules below. If a rule says how to respond to this kind of message, do exactly that. " +
@@ -2679,7 +2776,7 @@ app.post('/api/chat', requireBotOrUser, async (req, res, next) => {
             headers: aiProxyHeaders(req),
             body: JSON.stringify({
               model: CHAT_MODEL,
-              max_tokens: 600,
+              max_tokens: withThinkingRoom(600),
               system: AI_PROMPTS['did-you-mean'],
               messages: [{
                 role: 'user',
@@ -2825,7 +2922,7 @@ app.get('/api/admin/insights/topics', requireSliceAdmin, async (req, res, next) 
       headers: aiProxyHeaders(req),
       body: JSON.stringify({
         model: CHAT_MODEL,
-        max_tokens: 1500,
+        max_tokens: withThinkingRoom(1500),
         system: AI_PROMPTS['topic-cluster'],
         messages: [{
           role: 'user',
