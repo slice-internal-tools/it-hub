@@ -2673,8 +2673,17 @@ html, body { height: 100vh; overflow: hidden; margin: 0; padding: 0; scrollbar-g
 .ask-app-row-name { font-size: 14px; font-weight: 800; }
 .ask-app-row-sub { font-size: 12px; color: #78684C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ask-app-row .ask-chip { flex: none; }
-.ask-app-row-go { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: #211E1E; color: #FFFFFF;
-  font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+/* A quiet "Request →" that darkens with the row — one per row, not a column
+   of black pills competing with each other. */
+.ask-app-row-go { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 999px;
+  color: #78684C; font-size: 13px; font-weight: 700; transition: color .12s ease, background .12s ease; }
+.ask-app-row:hover .ask-app-row-go, .ask-app-row:focus-visible .ask-app-row-go { color: #FFFFFF; background: #211E1E; }
+.ask-app-row-go svg { transition: transform .14s cubic-bezier(.22,.61,.36,1); }
+.ask-app-row:hover .ask-app-row-go svg { transform: translateX(2px); }
+.ask-app-note { display: flex; align-items: center; gap: 8px; margin: 8px 12px 4px; font-size: 13px; color: #4A3F2E; }
+.ask-app-note::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.ask-app-note.is-warn::before { background: #E08A1E; }
+.ask-app-note.is-ok::before { background: #0A8A3E; }
 @media (max-width: 640px) { .ask-app-row .ask-chip, .ask-app-row-sub { display: none; } }
 /* Request form opened from the Help box: where it came from, and the way back. */
 .rq-from { font-size: 14px; color: #78684C; font-weight: 500; }

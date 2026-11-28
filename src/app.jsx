@@ -16367,10 +16367,19 @@ function AppMatchCard({ items, single, onRequest, onBrowse }) {
       </div>
     );
   }
+  // Say a shared fact once ("All need manager approval") instead of on every
+  // row, and drop a description that only repeats the name.
+  const needs = items.map((it) => catalogNeedsApproval(it));
+  const allSame = needs.every((x) => x === needs[0]);
+  const echo = (it) => {
+    const d = String(it.description || '').trim().toLowerCase().replace(/[.!]+$/, '');
+    const n = String(it.name || '').trim().toLowerCase();
+    return !d || d === n || /^(request )?(access )?(to|for) /.test(d) && d.endsWith(n);
+  };
   return (
     <div className="ask-app is-list">
       <div className="ask-app-listhead">
-        <span className="ask-eyebrow">Looks like a request</span>
+        <span className="ask-eyebrow">Looks like a request — pick the one you need</span>
         <button type="button" className="ask-link is-quiet" onClick={onBrowse}>Browse the catalog</button>
       </div>
       <div className="ask-app-rows">
@@ -16379,13 +16388,20 @@ function AppMatchCard({ items, single, onRequest, onBrowse }) {
             <AppIcon name={it.name} iconUrl={it.icon_url} size={36} />
             <span className="ask-app-row-main">
               <span className="ask-app-row-name">{it.name}</span>
-              {it.description && <span className="ask-app-row-sub">{String(it.description).slice(0, 90)}</span>}
+              {!echo(it) && <span className="ask-app-row-sub">{String(it.description).slice(0, 90)}</span>}
             </span>
-            {approval(it)}
-            <span className="ask-app-row-go">Request <IconArrow size={13} stroke={2.4} /></span>
+            {!allSame && approval(it)}
+            <span className="ask-app-row-go">Request <IconArrow size={14} stroke={2.4} /></span>
           </button>
         ))}
       </div>
+      {allSame && (
+        <p className={'ask-app-note' + (needs[0] ? ' is-warn' : ' is-ok')}>
+          {needs[0]
+            ? (items.length === 2 ? 'Both need' : 'Each needs') + ' your manager’s approval'
+            : 'No approval needed'}
+        </p>
+      )}
     </div>
   );
 }
