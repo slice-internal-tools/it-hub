@@ -140,8 +140,37 @@ function refineMatch(m, { typing = false } = {}) {
   const best = candidates[0] || null;
   return { ...m, candidates, best, strong: !!best && best === m.best && m.strong };
 }
+// The building access card. Whatever happened to it — lost, stolen, broken,
+// stopped opening the door, or you simply need one — the answer is the card's
+// request form, so "I lost my access card" opens it instead of an answer page
+// (a plain "lost" otherwise means "not a request"). The general matcher can't
+// get here on its own: "access" is filler in every other request, so it's
+// dropped and "card" alone lands on Corporate card. People also call it a
+// badge, key card, fob or door pass.
+const ACCESS_CARD_SAID = /\b(nfc|(access|key|swipe|entry|door|building|office|security) ?(cards?|pass(es)?|badges?|fobs?)|badges?|key ?fobs?|fobs?)\b/i;
+// The catalog item it means — by its name, tags or keywords, never a
+// description (plenty of those mention badges in passing).
+const ACCESS_CARD_ITEM = /\b(nfc|access ?cards?|key ?cards?|badges?)\b/i;
+// A how-to about the card ("how do I use my badge on the new doors") is a
+// question; it still gets an answer. Same how-to words as NOT_A_REQUEST, so
+// "how do I get an access card" still opens the form, like "how do I get
+// photoshop" does.
+const HOW_TO = /\bhow (do|can|should|to|would) (i |we |you )?(use|set ?up|configure|change|fix|connect|share|log ?in|sign ?in|turn|find|open|request|submit|book|apply|take|check|see|view|file|claim|enter|track|update|cancel)\b/i;
+function accessCardItem(text, catalog) {
+  const t = String(text || '');
+  if (!ACCESS_CARD_SAID.test(t) || HOW_TO.test(t) || extractTicketNumber(t)) return null;
+  if (!Array.isArray(catalog)) return null;
+  const items = catalog.filter((c) => c && ACCESS_CARD_ITEM.test(catalogText(c)));
+  // More than one card item is a real choice — let the answer page offer them.
+  if (items.length !== 1) return null;
+  const { __idx, ...item } = items[0]; // the matcher's memo, not part of the item
+  return item;
+}
+
 function routeAsk(text, catalog) {
   const t = String(text || '').trim();
+  const card = accessCardItem(t, catalog);
+  if (card) return { kind: 'item', item: card };
   const det = detectAccessRequest(t);
   if (!t || !wantsSomething(t, det) || extractTicketNumber(t) || !Array.isArray(catalog) || !catalog.length) return { kind: 'ask' };
   const item = soleMatch(refineMatch(matchCatalogItem(catalog, t)));
@@ -224,4 +253,4 @@ function justificationFrom(text, item, person) {
   return /[.!?]$/.test(s) ? s : s + '.';
 }
 
-export { refineMatch, recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom, catalogText };
+export { refineMatch, recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, accessCardItem, routeAsk, guessTeam, recipientNameIn, justificationFrom, catalogText };

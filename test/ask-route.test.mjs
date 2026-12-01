@@ -38,6 +38,8 @@ const CATALOG = [
   { id: 530, name: 'HiBob', category_name: 'HR', request_count: 9, description: 'Get access to or help with Hi Bob, our HR platform - time off, personal details, documents' },
   { id: 531, name: 'Offboarding', category_name: 'Access', request_count: 5 },
   { id: 532, name: 'Office 365', category_name: 'Productivity', request_count: 4 },
+  { id: 540, name: 'NFC Access Card', category_name: 'Security', request_count: 9,
+    description: 'Request an NFC access card for building and door access. Lost cards must be reported immediately.' },
 ];
 const catalog = () => CATALOG.map((c) => ({ ...c })); // matchFromText memoises onto items
 
@@ -186,4 +188,28 @@ test('a how-to question is answered, and "time off" names no app', () => {
   assert.equal(opens('I need hibob access'), 'HiBob');
   // While typing, a partial last word still suggests ("fig" → Figma).
   assert.ok(names('i need fig', { typing: true }).includes('Figma'));
+});
+
+test('anything about the building access card opens the card form — lost, broken or new', () => {
+  for (const text of [
+    'i lost my access card',
+    'I lost my badge',
+    'my access card was stolen',
+    'access card stopped working',
+    "my key card doesn't open the door",
+    'I need a new access card',
+    'how do I get an access card',
+    'new badge please',
+    'lost my fob',
+    'nfc card',
+    'access card for Arben, he starts Monday',
+  ]) assert.equal(opens(text), 'NFC Access Card', text);
+  // Not the card: a corporate card, a how-to, a ticket number, a stolen laptop.
+  assert.equal(opens('I need a corporate card for my business travel'), 'Corporate card');
+  for (const text of ['I lost my corporate card', 'how do I use my access card on the new doors',
+    'how do I request an access card', 'IT-12345 access card', 'my laptop was stolen']) {
+    assert.notEqual(opens(text), 'NFC Access Card', text);
+  }
+  // The returned item is the catalog row, without the matcher's memo.
+  assert.equal(routeAsk('lost my badge', catalog()).item.__idx, undefined);
 });
