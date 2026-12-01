@@ -59,10 +59,11 @@ function stem(w) {
 }
 
 export function terms(text) {
-  return String(text || '')
-    .toLowerCase()
-    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9\s]+/g, ' ')
+  const t = String(text || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+  // A hyphenated word counts as its parts AND as one word, so "Wi-Fi" in a
+  // guide is found by "wifi", and "e-mail" by "email" (and the other way round).
+  const joined = (t.match(/[a-z0-9]+(?:-[a-z0-9]+)+/g) || []).map((w) => w.replace(/-/g, ''));
+  return (t.replace(/[^a-z0-9\s]+/g, ' ') + ' ' + joined.join(' '))
     .split(/\s+/)
     .filter((w) => w.length >= 2 && !STOP.has(w))
     .map(stem);
@@ -270,5 +271,8 @@ export function createKnowledge({ ftsSearch, pool, source, log = console }) {
     return out;
   }
 
-  return { search, titles, chunksFor, ready, stats: () => ({ guides: guides.length, chunks: docs.length, builtAt }) };
+  // A guide's full text as last indexed ('' when it isn't, yet).
+  const textOf = (id) => (texts.get(String(id)) || {}).text || '';
+
+  return { search, titles, chunksFor, textOf, ready, stats: () => ({ guides: guides.length, chunks: docs.length, builtAt }) };
 }

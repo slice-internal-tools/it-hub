@@ -55,3 +55,7 @@ test('at most two chunks per guide', () => {
 test('terms(): lowercases, strips accents and punctuation, light stemming', () => {
   assert.deepEqual(terms('Printers PRINTING café!'), ['print', 'print', 'cafe']);
 });
+
+test('"wifi", "wi-fi" and "wi fi" all find the Wi-Fi guide first', () => {
+  for (const q of ['wifi not working', 'wi-fi not working', 'wi fi not working']) assert.equal(top(q)[0], 6, q);
+});
