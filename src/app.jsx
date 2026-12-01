@@ -10,7 +10,7 @@
 import React from 'react';
 import * as ReactDOM from 'react-dom';
 import { rankItems as rankCatalog, extractQueryTerms } from './catalogSearch.js';
-import { refineMatch, recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, routeAsk, guessTeam, recipientNameIn, justificationFrom } from './askRoute.js';
+import { refineMatch, recipientsIn, notARequest, detectAccessRequest, matchCatalogItem, extractTicketNumber, wantsSomething, soleMatch, accessCardItem, routeAsk, guessTeam, recipientNameIn, justificationFrom } from './askRoute.js';
 // Guide bodies authored in the admin's Lexical editor are stored as Lexical
 // EditorState JSON, not Markdown. The reader renders them natively rather than
 // converting — a Lexical→Markdown step would silently flatten tables, drop
@@ -16740,14 +16740,16 @@ function AskPage({ query, notItem = null, onBack, onOpenGuide, onRequestItem, on
   const wants = wantsSomething(fullText, det);
   // The apps to offer: a strong match alone; otherwise the solid ones (the top
   // 'likely' always, more of them when the words read as a request), max 3.
-  const sole = soleMatch(appMatch);
+  // A lost / broken / new access card is always the card's form (see accessCardItem).
+  const card = Array.isArray(catalog) ? accessCardItem(fullText, catalog) : null;
+  const sole = card || soleMatch(appMatch);
   const related = det.isProblem || notARequest(fullText) ? [] : appMatch.candidates.filter((c, i) =>
     c._confidence === 'strong' || (c._confidence === 'likely' && (i === 0 || wants)));
   const allPicks = sole ? [sole] : related;
   // A few up front; the rest one click away in the catalog, already searched.
   // (Even an exact match like "GitHub" offers its siblings: "See all 10".)
   const appPicks = allPicks.slice(0, 6);
-  const showApp = appPicks.length > 0 && (appMatch.strong || wants);
+  const showApp = appPicks.length > 0 && (appMatch.strong || wants || !!card);
   const outages = matchOutages(live.services, fullText);
   const ticketNum = extractTicketNumber(query);
 
