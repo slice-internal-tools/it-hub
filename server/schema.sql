@@ -247,6 +247,11 @@ CREATE TABLE IF NOT EXISTS portal_ticket_state (
   updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   PRIMARY KEY (user_id, ticket_id)
 );
+-- The module's updated_at of the payload that status / approval / priority
+-- above were read from. A payload older than this is stale (fetched before a
+-- newer one was recorded) and must not roll the snapshot back — doing so made
+-- the next sync announce the same change a second time.
+ALTER TABLE portal_ticket_state ADD COLUMN IF NOT EXISTS meta_seen_at TIMESTAMPTZ;
 
 -- One row per user once their ticket state has been recorded for the first
 -- time. The first sync records everything silently (nothing is "new" to a
