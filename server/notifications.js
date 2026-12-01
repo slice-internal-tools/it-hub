@@ -107,6 +107,13 @@ export function diffTicket(u, t, snap, detail, suppress = {}) {
     comments_seen_at: toDate(t.created_at) || updatedAt,
   };
   const stamp = updatedAt ? updatedAt.toISOString() : 'na';
+  // A payload older than the one the snapshot's fields came from (a ticket
+  // fetched before a newer sync recorded it) says nothing new about status /
+  // approval / priority — diffing it would report a change backwards, and
+  // the next sync would report the real change again.
+  const metaSeen = snap ? toDate(snap.meta_seen_at) : null;
+  const stale = !!(metaSeen && updatedAt && updatedAt < metaSeen);
+  if (stale) suppress = { ...suppress, meta: true };
 
   if (!snap) {
     const by = raisedBySomeoneElse(u, t);
@@ -154,16 +161,24 @@ export function diffTicket(u, t, snap, detail, suppress = {}) {
     }
   }
 
-  const next = {
+  const next = stale ? {
+    status: prev.status || null,
+    approval_status: prev.approval_status || null,
+    priority: prev.priority || null,
+    meta_seen_at: metaSeen,
+  } : {
     status: status || prev.status || null,
     approval_status: approval,
     priority: priority || prev.priority || null,
+    meta_seen_at: later(metaSeen, updatedAt),
+  };
+  Object.assign(next, {
     // Only advance past an update we actually examined. Without the detail,
     // a touched ticket's replies are still unchecked — keep the old mark so
     // the next sync (which will fetch it) still sees the gap.
     ticket_updated_at: detail ? later(prev.ticket_updated_at, updatedAt) : toDate(prev.ticket_updated_at),
     comments_seen_at: commentsSeenAt,
-  };
+  });
   return { events, next };
 }
 
@@ -209,12 +224,28 @@ export function createNotifications({ pool, listUserTickets, loadTicketForUser, 
 
   async function saveSnapshot(uid, ticketId, n) {
     await pool.query(
-      `INSERT INTO portal_ticket_state (user_id, ticket_id, status, approval_status, priority, ticket_updated_at, comments_seen_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
+      `INSERT INTO portal_ticket_state (user_id, ticket_id, status, approval_status, priority, ticket_updated_at, comments_seen_at, meta_seen_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
        ON CONFLICT (user_id, ticket_id) DO UPDATE SET
          status = EXCLUDED.status, approval_status = EXCLUDED.approval_status, priority = EXCLUDED.priority,
-         ticket_updated_at = EXCLUDED.ticket_updated_at, comments_seen_at = EXCLUDED.comments_seen_at, updated_at = NOW()`,
-      [uid, String(ticketId), n.status, n.approval_status, n.priority, n.ticket_updated_at, n.comments_seen_at]);
+         ticket_updated_at = EXCLUDED.ticket_updated_at, comments_seen_at = EXCLUDED.comments_seen_at,
+         meta_seen_at = EXCLUDED.meta_seen_at, updated_at = NOW()`,
+      [uid, String(ticketId), n.status, n.approval_status, n.priority, n.ticket_updated_at, n.comments_seen_at, n.meta_seen_at || null]);
+  }
+
+  // Every read-diff-write of a user's snapshots runs one at a time. The
+  // background sync (bell, list, live stream) and the "user opened / changed
+  // this ticket" sync used to overlap: both read the same old snapshot and
+  // both recorded the change, under different dedupe keys (each payload had
+  // its own updated_at) — the same notification twice in the bell.
+  const locks = new Map();       // userId → tail of that user's queue
+  function withUserLock(uid, fn) {
+    const prev = locks.get(uid) || Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => {});
+    locks.set(uid, tail);
+    tail.then(() => { if (locks.get(uid) === tail) locks.delete(uid); });
+    return run;
   }
 
   async function insertEvents(uid, events) {
@@ -253,7 +284,7 @@ export function createNotifications({ pool, listUserTickets, loadTicketForUser, 
       const upd = toDate(t.updated_at || t.created_at);
       await saveSnapshot(uid, t.id, {
         status: lc(t.status) || null, approval_status: normApproval(t.approval_status), priority: lc(t.priority) || null,
-        ticket_updated_at: upd, comments_seen_at: upd,
+        ticket_updated_at: upd, comments_seen_at: upd, meta_seen_at: upd,
       });
     }
     await pool.query('INSERT INTO portal_notification_users (user_id) VALUES ($1) ON CONFLICT DO NOTHING', [uid]);
@@ -263,6 +294,10 @@ export function createNotifications({ pool, listUserTickets, loadTicketForUser, 
     const uid = String(u.id);
     const tickets = provided || await listUserTickets(u);
     if (tickets.partial) throw new Error('ticket list incomplete (module error) — skipping this sync');
+    return withUserLock(uid, () => diffAll(u, uid, tickets));
+  }
+
+  async function diffAll(u, uid, tickets) {
     const seeded = await pool.query('SELECT 1 FROM portal_notification_users WHERE user_id = $1', [uid]);
     if (!seeded.rowCount) { await seed(uid, tickets); return { inserted: [], changed: [] }; }
     const snaps = await loadSnapshots(uid);
@@ -324,13 +359,15 @@ export function createNotifications({ pool, listUserTickets, loadTicketForUser, 
   async function syncTicket(u, ticket, { suppress } = {}) {
     if (!u || u.id == null || !ticket || ticket.id == null) return;
     const uid = String(u.id);
-    const seeded = await pool.query('SELECT 1 FROM portal_notification_users WHERE user_id = $1', [uid]);
-    if (!seeded.rowCount) return; // the user's first full sync seeds everything
-    const r = await pool.query('SELECT * FROM portal_ticket_state WHERE user_id = $1 AND ticket_id = $2', [uid, String(ticket.id)]);
-    const snap = r.rows[0] || null;
-    const { events, next } = diffTicket(u, ticket, snap, ticket, suppress ? { meta: true } : {});
-    await saveSnapshot(uid, ticket.id, next);
-    const inserted = events.length ? await insertEvents(uid, events) : [];
+    const inserted = await withUserLock(uid, async () => {
+      const seeded = await pool.query('SELECT 1 FROM portal_notification_users WHERE user_id = $1', [uid]);
+      if (!seeded.rowCount) return []; // the user's first full sync seeds everything
+      const r = await pool.query('SELECT * FROM portal_ticket_state WHERE user_id = $1 AND ticket_id = $2', [uid, String(ticket.id)]);
+      const snap = r.rows[0] || null;
+      const { events, next } = diffTicket(u, ticket, snap, ticket, suppress ? { meta: true } : {});
+      await saveSnapshot(uid, ticket.id, next);
+      return events.length ? insertEvents(uid, events) : [];
+    });
     await publish(uid, inserted);
   }
 

@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeApproval, canViewApproval } from '../server/approvals.js';
-import { diffTicket, excerptOf } from '../server/notifications.js';
+import { diffTicket, excerptOf, createNotifications } from '../server/notifications.js';
 
 const people = { 'u-priya': { id: 'u-priya', name: 'Priya Nair', email: 'priya@x' }, 'u-bob': { id: 'u-bob', name: 'Bob Ross', email: 'bob@x' } };
 const lookupUsers = async (q) => Object.values(people).filter((p) => p.id.includes(q));
@@ -150,4 +150,71 @@ test('without the detail, a touched ticket keeps its old mark for next time', ()
 test('excerpt strips html and truncates', () => {
   assert.equal(excerptOf('<p>Hello <b>there</b></p><p>x</p>'), 'Hello there x');
   assert.equal(excerptOf('a'.repeat(300)).length, 160);
+});
+
+test('a stale payload (older than the recorded state) neither notifies nor rolls the snapshot back', () => {
+  const now = { ...base, status: 'open', updated_at: '2026-10-01T12:00:00Z' };
+  const snap = { ...snapOf(now), meta_seen_at: new Date(now.updated_at) };
+  const old = { ...base, status: 'in_progress', updated_at: '2026-10-01T11:00:00Z' };
+  const { events, next } = diffTicket(me, old, snap, { comments: [] });
+  assert.equal(events.length, 0);
+  assert.equal(next.status, 'open');
+  assert.equal(next.meta_seen_at.toISOString(), '2026-10-01T12:00:00.000Z');
+  // …so the current state, seen again afterwards, is not "new" either.
+  assert.equal(diffTicket(me, now, next, { comments: [] }).events.length, 0);
+});
+
+// In-memory stand-in for the handful of queries notifications.js runs. Every
+// query yields to the event loop, so overlapping syncs really interleave.
+function fakePool() {
+  const users = new Set(); const snaps = new Map(); const rows = []; let seq = 0;
+  const tick = () => new Promise((r) => setTimeout(r, 1));
+  return {
+    rows,
+    async query(sql, p = []) {
+      await tick();
+      if (/^\s*DELETE/.test(sql)) return { rows: [], rowCount: 0 };
+      if (/FROM portal_notification_users/.test(sql)) return { rows: [], rowCount: users.has(p[0]) ? 1 : 0 };
+      if (/INSERT INTO portal_notification_users/.test(sql)) { users.add(p[0]); return { rows: [], rowCount: 1 }; }
+      if (/FROM portal_ticket_state/.test(sql)) {
+        const all = [...snaps.values()].filter((s) => s.user_id === p[0] && (p[1] == null || s.ticket_id === p[1]));
+        return { rows: all.map((s) => ({ ...s })), rowCount: all.length };
+      }
+      if (/INSERT INTO portal_ticket_state/.test(sql)) {
+        const [user_id, ticket_id, status, approval_status, priority, ticket_updated_at, comments_seen_at, meta_seen_at] = p;
+        snaps.set(user_id + '|' + ticket_id, { user_id, ticket_id, status, approval_status, priority, ticket_updated_at, comments_seen_at, meta_seen_at });
+        return { rows: [], rowCount: 1 };
+      }
+      if (/INSERT INTO portal_notifications/.test(sql)) {
+        if (rows.some((r) => r.user_id === p[0] && r.dedupe_key === p[9])) return { rows: [], rowCount: 0 };
+        const r = { id: ++seq, user_id: p[0], ticket_id: p[1], kind: p[4], old_value: p[7], new_value: p[8], dedupe_key: p[9], event_at: p[10], read_at: null };
+        rows.push(r); return { rows: [r], rowCount: 1 };
+      }
+      if (/COUNT\(\*\)/.test(sql)) return { rows: [], rowCount: 0 };
+      throw new Error('unexpected query: ' + sql);
+    },
+  };
+}
+
+test('overlapping syncs of the same change record ONE notification', async () => {
+  const pool = fakePool();
+  const before = { ...base, status: 'in_progress', updated_at: '2026-10-01T11:00:00Z' };
+  let current = [before];
+  const n = createNotifications({ pool, log: { warn() {} },
+    listUserTickets: async () => current.map((t) => ({ ...t })),
+    loadTicketForUser: async () => ({ ...current[0], comments: [] }) });
+  await n.syncUser(me, { force: true });                       // first sync seeds silently
+  // IT reopens it; the ticket opened in the browser was fetched a moment
+  // later than the list (a second bump), so the two payloads carry different
+  // updated_at — and so different dedupe keys.
+  const listed = { ...base, status: 'open', updated_at: '2026-10-01T12:00:00Z' };
+  const opened = { ...listed, updated_at: '2026-10-01T12:00:02Z', comments: [] };
+  current = [listed];
+  await Promise.all([n.syncUser(me, { tickets: [listed] }), n.syncTicket(me, opened)]);
+  const status = pool.rows.filter((r) => r.kind === 'status');
+  assert.deepEqual(status.map((r) => [r.old_value, r.new_value]), [['in_progress', 'open']]);
+  // And a later sync that still holds the older payload doesn't bring it back.
+  await n.syncTicket(me, { ...before, comments: [] });
+  await n.syncUser(me, { tickets: [opened] });
+  assert.equal(pool.rows.filter((r) => r.kind === 'status').length, 1);
 });
