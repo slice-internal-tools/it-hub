@@ -818,7 +818,7 @@ function HcNotes({ closing, onDone }) {
   );
 }
 
-function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenScreenshot, onOpenTickets, onOpenTicketNumber, onRequestItem, onBrowseCatalog, onCustomRequest, onRequest }) {
+function Landing({ intro = true, onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenScreenshot, onOpenTickets, onOpenTicketNumber, onRequestItem, onBrowseCatalog, onCustomRequest, onRequest }) {
   const [q, setQ] = useState("");
   const tour = useFirstVisitTour();
   // Apps shown in the "Request app access" stack. Session-cached and shared
@@ -930,7 +930,20 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
     [q, attached, instantHidden, catalogItems, dbGuides, liveStatus.services],
   );
   React.useEffect(() => { setInstantActive(0); }, [q]);
-  const showInstant = instantRows.length > 1;
+  // The list belongs to the box: it folds away when focus leaves the box
+  // (click elsewhere, switch apps) and comes back when you return to it.
+  const [boxFocused, setBoxFocused] = useState(false);
+  const showInstant = boxFocused && instantRows.length > 1;
+  // Row 0 is what Enter does. When that's plain "ask", the Ask button already
+  // says so — the row isn't drawn and nothing is highlighted until ↓.
+  const askIsDefault = instantRows[0]?.kind === 'ask';
+  // The button says what Enter will do: a clear app request opens that app's
+  // form (routeAsk — the same rule submitQuestion follows), so it reads
+  // "Request" then, not "Ask".
+  const goesToForm = React.useMemo(() => {
+    const t = q.trim();
+    return !!t && Array.isArray(catalogItems) && catalogItems.length > 0 && routeAsk(t, catalogItems).kind === 'item';
+  }, [q, catalogItems]);
   const pickInstant = (row) => {
     if (!row) return;
     if (row.kind === 'ask') return submit(undefined, instantRows.indexOf(row) > 0);
@@ -988,10 +1001,12 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
           "Request app access" tab; typing an app's name here does that job
           better (it understands whole sentences), and "Browse apps" in the
           bottom row covers browsing when you don't know the name. */}
-      <div className="hc-wrap" style={{ animation: "fadeUp .7s .15s var(--ease) both" }}>
+      <div className="hc-wrap" style={intro ? { animation: "fadeUp .7s .15s var(--ease) both" } : undefined}>
         {tour.show && <HcNotes key={tour.run} closing={tour.closing} onDone={tour.dismiss} />}
         <div
-          className="hc-shell"
+          className={"hc-shell" + (showInstant ? " is-expanded" : "")}
+          onFocus={() => setBoxFocused(true)}
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setBoxFocused(false); }}
           onDragOver={(e) => { e.preventDefault(); if (!dragOver) setDragOver(true); }}
           onDragLeave={(e) => {
             // Only clear when the drag actually leaves the shell — children
@@ -1021,7 +1036,7 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
                 aria-label="Ask a question"
                 aria-expanded={showInstant}
                 aria-controls="hero-instant"
-                aria-activedescendant={showInstant ? `hero-instant-${instantActive}` : undefined}
+                aria-activedescendant={showInstant && !(askIsDefault && instantActive === 0) ? `hero-instant-${instantActive}` : undefined}
                 aria-autocomplete="list"
                 rows={3}
                 placeholder={attached ? "Add a note (optional) — what's happening in this screenshot?" : ""} />
@@ -1050,16 +1065,14 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
                       </button>
                     </div>
                   ) : (
-                    <button type="button" onClick={() => fileInputRef.current?.click()} className="hc-ghost"
-                      title="Attach a screenshot — we'll diagnose what's on screen">
-                      <IconScreenshot size={15} stroke={2} aria-hidden="true" />
-                      Add a screenshot
+                    <button type="button" onClick={() => fileInputRef.current?.click()} className="hc-ghost hc-shot"
+                      aria-label="Add a screenshot" data-tip="Add a screenshot">
+                      <IconScreenshot size={18} stroke={2} aria-hidden="true" />
                     </button>
                   )}
                   {/* Browsing the catalog when you don't know an app's name —
                       what the old "Request app access" tab was for. */}
                   <button type="button" className="hc-ghost hc-browse" onClick={() => onBrowseCatalog && onBrowseCatalog("")}>
-                    <IconKey size={15} stroke={2} aria-hidden="true" />
                     Browse apps
                     {ctaIcons.length > 0 && (
                       <span className="hc-tab-apps" aria-hidden="true">
@@ -1075,17 +1088,14 @@ function Landing({ onSubmit, onOpenStatus, onOpenKnowledge, onOpenGuide, onOpenS
                   {attachError && <span className="hc-error">{attachError}</span>}
                 </div>
                 <div className="hc-foot-right">
-                  <button onClick={() => submit()} disabled={!attached && !q.trim()} className="hc-go">
-                    {attached ? "Analyze" : "Ask"}
+                  <button onClick={() => submit()} disabled={!attached && !q.trim()} className={"hc-go" + (!attached && !q.trim() ? " is-idle" : "")}>
+                    {attached ? "Analyze" : goesToForm ? "Request" : "Ask"}
                     <IconArrow size={15} stroke={2.4} />
                   </button>
                 </div>
               </div>
+              <InstantDrawer open={showInstant} id="hero-instant" rows={instantRows} active={instantActive} onHover={setInstantActive} onPick={pickInstant} />
         </div>
-
-        {showInstant && (
-          <InstantPanel id="hero-instant" rows={instantRows} active={instantActive} onHover={setInstantActive} onPick={pickInstant} />
-        )}
 
       </div>
 
@@ -3245,7 +3255,29 @@ function App() {
     runSearch(augmented, { displayQuery: query });
   };
 
-  const goHome = () => { setStage("landing"); setQuery(""); setOutcome(null); setSearchResult({ query: '', citations: [], loading: false }); };
+  // Home ⇄ answer as one motion (View Transitions; see .vt-ask in styles.css):
+  // the Ask box glides up and becomes the question at the top of the answer,
+  // and folds back into the box on the way home, while the rest of the page
+  // cross-fades. Without support — or with reduced motion — it just switches.
+  const [landingIntro, setLandingIntro] = useState(true);
+  const morph = (fn) => {
+    let reduce = true;
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch {}
+    if (typeof document === 'undefined' || !document.startViewTransition || reduce) { fn(); return; }
+    const root = document.documentElement;
+    root.classList.add('vt-ask');
+    try {
+      const t = document.startViewTransition(() => ReactDOM.flushSync(fn));
+      t.finished.finally(() => root.classList.remove('vt-ask'));
+    } catch { root.classList.remove('vt-ask'); fn(); }
+  };
+  const goHome = () => {
+    const go = () => { setStage("landing"); setQuery(""); setOutcome(null); setSearchResult({ query: '', citations: [], loading: false }); };
+    // Coming back from an answer, the box is already moving into place — its
+    // usual fade-up entrance would only fight the morph.
+    if (stage === "ask") { morph(() => { setLandingIntro(false); go(); }); return; }
+    setLandingIntro(true); go();
+  };
   // Bumped on every new question so the answer page remounts fresh even when
   // the same text is asked twice.
   const [askKey, setAskKey] = useState(0);
@@ -3286,8 +3318,8 @@ function App() {
       const route = routeAsk(text, await loadCatalogItemsOnce());
       if (route.kind === 'item') { requestItemFrom(route.item.id, text); return; }
     }
-    setAskNotItem(opts.notItem != null ? String(opts.notItem) : null);
-    setQuery(text); setAskKey((k) => k + 1); setStage("ask");
+    const go = () => { setAskNotItem(opts.notItem != null ? String(opts.notItem) : null); setQuery(text); setAskKey((k) => k + 1); setStage("ask"); };
+    if (stage === "landing") morph(go); else go();
   };
   // Open an item's request form from something the person typed: their words
   // become "Why do you need it?" when they say more than the app's name, and
@@ -3497,6 +3529,7 @@ function App() {
 
       {stage === "landing" &&
       <Landing
+        intro={landingIntro}
         onSubmit={submitQuestion}
         onOpenStatus={() => setStage("status")}
         onOpenKnowledge={() => setStage("knowledge")}
@@ -4345,11 +4378,14 @@ function NotificationsMenu({ onViewAll, onOpenTickets }) {
         aria-expanded={pop.open && !pop.closing}
         onClick={pop.toggle}
       >
-        <svg key={ring} className={ring ? 'nav-bell-swing' : undefined} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        {/* Keys are prefixed: a bare number on both the icon (ring count) and
+            the badge (unread count) collided whenever the two matched — the
+            5th ring with 5 unread — and React drew the bell twice. */}
+        <svg key={'ring-' + ring} className={ring ? 'nav-bell-swing' : undefined} width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
           <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
         </svg>
-        {unreadCount > 0 && <span key={unreadCount} className="nav-bell-count" aria-hidden="true">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+        {unreadCount > 0 && <span key={'count-' + unreadCount} className="nav-bell-count" aria-hidden="true">{unreadCount > 9 ? '9+' : unreadCount}</span>}
       </button>
 
       {pop.open && (
@@ -16030,7 +16066,10 @@ function matchGuidesByTitle(guides, text, limit = 3) {
   if (!qs.length || !Array.isArray(guides)) return [];
   const scored = [];
   for (const g of guides) {
-    const words = askTerms(g.title + ' ' + (g.category || ''));
+    // "Wi-Fi" in a title also counts as "wifi" (and "e-mail" as "email"), so
+    // either spelling finds it; "wi-fi" / "wi fi" typed match its parts.
+    const head = g.title + ' ' + (g.category || '');
+    const words = askTerms(head + ' ' + (head.match(/[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+/g) || []).map((w) => w.replace(/-/g, '')).join(' '));
     if (!words.length) continue;
     let s = 0;
     for (const q of qs) {
@@ -16163,13 +16202,50 @@ function buildInstantRows({ text, catalog, guides, services }) {
   return rows;
 }
 
+// The suggestions live inside the Ask box: the box grows to fit them, follows
+// the list's height as you type, and folds back up when they go. While it
+// folds, the last rows stay put; once closed they unmount.
+function InstantDrawer({ open, rows, ...rest }) {
+  const innerRef = React.useRef(null);
+  const [h, setH] = React.useState(0);
+  const [gone, setGone] = React.useState(true);
+  const last = React.useRef(rows);
+  if (open) last.current = rows;
+  const list = open ? rows : (gone ? [] : last.current);
+  React.useLayoutEffect(() => {
+    const el = innerRef.current;
+    if (!el) return undefined;
+    const measure = () => setH(el.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  React.useEffect(() => {
+    if (open) { setGone(false); return undefined; }
+    const t = setTimeout(() => setGone(true), 200);
+    return () => clearTimeout(t);
+  }, [open]);
+  return (
+    <div className={'hc-instant' + (open ? ' is-open' : '')}
+      style={{ height: open ? h : 0 }} aria-hidden={!open}>
+      <div ref={innerRef}>
+        {list.length > 1 && <InstantPanel rows={list} {...rest} />}
+      </div>
+    </div>
+  );
+}
+
 function InstantPanel({ rows, active, onHover, onPick, id }) {
   if (!rows || rows.length < 2) return null;
   const head = (kind) => ({ app: 'Request it', guide: 'Guides', outage: 'Live status', ticket: 'Your ticket', browse: 'Service catalog', custom: 'Not in the catalog' }[kind]);
   let lastKind = null;
   return (
-    <div className="instant-panel" role="listbox" id={id} aria-label="Suggestions">
+    <div className="instant-panel" role="listbox" id={id} aria-label="Suggestions" onMouseLeave={() => onHover(0)}>
       {rows.map((r, i) => {
+        // Plain "ask" as the default is the Ask button's job (see Landing).
+        if (i === 0 && r.kind === 'ask') return null;
         // The row Enter opens needs no heading — it IS the answer to what you typed.
         const showHead = r.kind !== 'ask' && !r.enter && r.kind !== lastKind;
         lastKind = r.kind;
@@ -16197,7 +16273,11 @@ function InstantPanel({ rows, active, onHover, onPick, id }) {
                 <span className="instant-ic"><Icon size={15} stroke={2} /></span>
                 <span className="instant-main">
                   <span className="instant-title">{r.guide.title}</span>
-                  {r.guide.category && <span className="instant-sub">{r.guide.category}</span>}
+                  {/* A taste of the answer — the guide's first step or opening
+                      line (server: guidePreview) — so the fix is often right here. */}
+                  {r.guide.preview
+                    ? <span className="instant-sub is-preview">{r.guide.preview}</span>
+                    : r.guide.category && <span className="instant-sub">{r.guide.category}</span>}
                 </span>
                 <span className="instant-go">Open <IconArrow size={13} stroke={2.4} /></span>
               </>; })()}
@@ -16234,7 +16314,6 @@ function InstantPanel({ rows, active, onHover, onPick, id }) {
           </React.Fragment>
         );
       })}
-      <div className="instant-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to choose</span><span><kbd>↵</kbd> to open</span><span><kbd>esc</kbd> to just type</span></div>
     </div>
   );
 }

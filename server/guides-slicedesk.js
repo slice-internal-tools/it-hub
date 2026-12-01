@@ -159,7 +159,7 @@ export async function getPortalGuideText(slug) {
 }
 export const guidesFromSliceDesk = () => !!(moduleConfig.hubApiBase && moduleConfig.apiKey);
 
-export function registerGuideRoutes(app, { requireSliceUser, requireSliceAdmin }) {
+export function registerGuideRoutes(app, { requireSliceUser, requireSliceAdmin, previewFor = null }) {
   // LIST
   app.get('/api/guides', requireSliceUser, async (req, res, next) => {
     try {
@@ -167,7 +167,7 @@ export function registerGuideRoutes(app, { requireSliceUser, requireSliceAdmin }
       const rows = await hubFetch(`/api/ext/portal/howto${qs}`);
       // Keep the id→slug map warm so guide detail/feedback resolve without a refetch.
       _idToSlug = new Map((rows || []).map((g) => [String(g.id), g.slug]));
-      res.json((rows || []).map((g) => toGuide(g)));
+      res.json((rows || []).map((g) => { const out = toGuide(g); if (previewFor) out.preview = previewFor(out); return out; }));
     } catch (e) { next(e); }
   });
 

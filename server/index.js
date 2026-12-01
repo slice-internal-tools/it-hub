@@ -19,6 +19,7 @@ import {
 import { moduleConfig } from './module-config.js';
 import { registerGuideRoutes, listPortalGuides, getPortalGuideText, guidesFromSliceDesk } from './guides-slicedesk.js';
 import { createKnowledge } from './knowledge.js';
+import { guideExcerpt, guidePreview } from './guide-preview.js';
 import { normalizeApproval, canViewApproval } from './approvals.js';
 import { createNotifications } from './notifications.js';
 
@@ -1243,28 +1244,9 @@ if (DEV_LOCAL_GUIDES) {
   app.get('/api/guides/pins', requireSliceUser, (_req, res) => res.json([]));
   console.log('[dev] DEV_LOCAL_GUIDES=1 — guides served from the local table; SliceDesk adapter skipped');
 } else {
-  registerGuideRoutes(app, { requireSliceUser, requireSliceAdmin });
-}
-
-// A one-line plain-text summary of a guide body (Markdown or editor HTML) for
-// list cards: drops the leading "# Title" heading, markup, links and images,
-// and keeps the first real paragraph, cut on a word boundary.
-function guideExcerpt(body, title, max = 160) {
-  let t = String(body || '');
-  t = t.replace(/<[^>]+>/g, ' ');                       // editor HTML
-  t = t.replace(/^\s*#{1,6}\s+.*$/m, (h) =>             // first heading = title
-    (String(title || '').trim() && h.toLowerCase().includes(String(title).trim().toLowerCase().slice(0, 12))) ? '' : h);
-  const para = t.split(/\n\s*\n/).map((p) => p
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')              // images
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')            // links → text
-    .replace(/^\s*(#{1,6}|[-*+]|\d+\.|>)\s*/gm, '')       // headings, bullets, quotes
-    .replace(/[*_`~]+/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()).find((p) => p.length >= 30) || '';
-  if (para.length <= max) return para;
-  const cut = para.slice(0, max);
-  return cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 20)).replace(/[,.;:\s]+$/, '') + '…';
+  // The list's one-line preview comes from the text the chat index already
+  // holds (SliceDesk's list carries no body) — empty until it has been built.
+  registerGuideRoutes(app, { requireSliceUser, requireSliceAdmin, previewFor: (g) => guidePreview(knowledge.textOf(g.id), g.title) });
 }
 
 app.get('/api/guides', requireSliceUser, async (req, res, next) => {
@@ -1283,6 +1265,7 @@ app.get('/api/guides', requireSliceUser, async (req, res, next) => {
     res.json(r.rows.map(({ body_head, word_count, ...g }) => ({
       ...g,
       excerpt: guideExcerpt(body_head, g.title),
+      preview: guidePreview(body_head, g.title),
       read_min: Math.max(1, Math.round(Number(word_count || 0) / 200)),
     })));
   } catch (e) { next(e); }

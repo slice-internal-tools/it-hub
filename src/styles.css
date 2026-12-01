@@ -2363,7 +2363,7 @@
     background: rgba(33,30,30,.08); border: 1.5px dashed #211E1E; border-radius: 12px;
     font: 400 24px/1.2 var(--font-head); color: #211E1E; }
 
-  .hc-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px 16px 8px; }
+  .hc-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 16px 16px 15px; }
   .hc-foot-left, .hc-foot-right { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .hc-foot-left { flex: 1 1 auto; }
   .hc-ghost { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 999px;
@@ -2377,19 +2377,15 @@
   .hc-browse .hc-tab-app { width: 20px; height: 20px; margin-left: -6px; font-size: 10px; }
   .hc-browse .hc-tab-app:first-child { margin-left: 0; }
   .hc-browse .hc-tab-app.is-count { width: auto; min-width: 20px; padding: 0 8px 0 10px; font-size: 10px; }
-  /* Hover: the key turns like it's unlocking, and the app icons fan out in a
-     quick wave — each a beat after the one before — then settle back. */
-  .hc-browse > svg { transition: transform .45s cubic-bezier(.34,1.56,.64,1); transform-origin: 30% 70%; }
-  .hc-browse:hover > svg, .hc-browse:focus-visible > svg { transform: rotate(-35deg); }
-  .hc-browse .hc-tab-app { transition: transform .4s cubic-bezier(.34,1.56,.64,1), box-shadow .2s ease; }
-  .hc-browse:hover .hc-tab-app:nth-child(1), .hc-browse:focus-visible .hc-tab-app:nth-child(1) { transform: translate(-2px, -2px) rotate(-8deg); }
-  .hc-browse:hover .hc-tab-app:nth-child(2), .hc-browse:focus-visible .hc-tab-app:nth-child(2) { transform: translate(2px, -4px); transition-delay: .04s; }
-  .hc-browse:hover .hc-tab-app:nth-child(3), .hc-browse:focus-visible .hc-tab-app:nth-child(3) { transform: translate(6px, -2px) rotate(8deg); transition-delay: .08s; }
-  .hc-browse:hover .hc-tab-app:nth-child(4), .hc-browse:focus-visible .hc-tab-app:nth-child(4) { transform: translateX(10px); transition-delay: .12s; }
+  /* Hover: the app icons spread apart a little. */
+  .hc-browse .hc-tab-app { transition: transform .18s cubic-bezier(.2,0,0,1), box-shadow .18s linear; }
+  .hc-browse:hover .hc-tab-app:nth-child(2), .hc-browse:focus-visible .hc-tab-app:nth-child(2) { transform: translateX(2px); }
+  .hc-browse:hover .hc-tab-app:nth-child(3), .hc-browse:focus-visible .hc-tab-app:nth-child(3) { transform: translateX(4px); }
+  .hc-browse:hover .hc-tab-app:nth-child(4), .hc-browse:focus-visible .hc-tab-app:nth-child(4) { transform: translateX(6px); }
   .hc-browse:hover .hc-tab-app:not(.is-count), .hc-browse:focus-visible .hc-tab-app:not(.is-count) { box-shadow: 0 0 0 2px var(--ring), 0 4px 8px -2px rgba(33,30,30,.25); }
   @media (prefers-reduced-motion: reduce) {
-    .hc-browse > svg, .hc-browse .hc-tab-app { transition: none; }
-    .hc-browse:hover > svg, .hc-browse:hover .hc-tab-app { transform: none !important; }
+    .hc-browse .hc-tab-app { transition: none; }
+    .hc-browse:hover .hc-tab-app { transform: none !important; }
   }
   .hc-attached { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; padding: 4px 8px 4px 4px;
     background: #F4F0E8; border: 1px solid rgba(33,30,30,.14); border-radius: 999px; }
@@ -2403,9 +2399,9 @@
     border: 1px solid #211E1E; background: #211E1E; color: #FFFFFF; cursor: pointer;
     font: 600 13px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
     transition: transform .18s var(--ease), box-shadow .18s var(--ease), background-color .18s ease, color .18s ease; }
-  .hc-go svg { transition: transform .3s cubic-bezier(.34,1.56,.64,1); }
+  .hc-go svg { transition: transform .15s cubic-bezier(.2,0,0,1); }
   .hc-go:hover:not(:disabled) { box-shadow: 0 0 0 3px rgba(33,30,30,.08); }
-  .hc-go:hover:not(:disabled) svg { transform: translateX(3px); }
+  .hc-go:hover:not(:disabled) svg { transform: translateX(2px); }
   .hc-go:disabled { background: #EFE8DA; border-color: #E2DCD0; color: #A89C84; cursor: not-allowed; }
   .hc-go:focus-visible { outline: 2px solid #211E1E; outline-offset: 3px; }
 
@@ -2568,29 +2564,45 @@ html, body { height: 100vh; overflow: hidden; margin: 0; padding: 0; scrollbar-g
   box-shadow: 0 1px 2px rgba(33,30,30,.06), 0 16px 40px -12px rgba(33,30,30,.3); padding: 8px; overflow: hidden;
   animation: instantIn .18s cubic-bezier(.22,.61,.36,1) both; text-align: left; }
 @keyframes instantIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-.instant-head { padding: 12px 12px 4px; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+/* Inside the Ask box (InstantDrawer): the box itself grows to hold the list —
+   one card, a hairline between what you type and what it found. Motion is
+   short and plain: ~200ms open with a standard decelerate curve, faster
+   close, contents fade; rows don't bounce, blur or stagger. Rows and heads
+   sit on the same 24px left edge as the typed text. */
+.hc-instant { height: 0; overflow: hidden; transition: height .16s cubic-bezier(.4,0,1,1); }
+.hc-instant.is-open { transition: height .2s cubic-bezier(.2,0,0,1); }
+.hc-instant > div { opacity: 0; transition: opacity .1s linear; }
+.hc-instant.is-open > div { opacity: 1; transition: opacity .14s linear .02s; }
+.hc-instant .instant-panel { margin: 0; border: 0; border-top: 1px solid #EFE8DA; border-radius: 0; box-shadow: none; animation: none; padding: 4px 12px 12px; }
+.hc-instant .instant-row { animation: instantRowIn .12s linear both; transition: background-color .1s linear; }
+@keyframes instantRowIn { from { opacity: 0; } }
+/* Expanded, the box lifts a little — the large (menu) shadow. */
+.hc-shell.is-expanded, .hc-shell.is-expanded:focus-within {
+  box-shadow: 0 0 0 3px rgba(33,30,30,.08), 0 1px 2px rgba(33,30,30,.06), 0 16px 40px -12px rgba(33,30,30,.3); }
+@media (prefers-reduced-motion: reduce) {
+  .hc-instant, .hc-instant > div, .hc-instant .instant-row { transition: none !important; }
+  .hc-instant .instant-row { animation: none; }
+}
+.instant-head { padding: 16px 12px 4px; font-family: var(--font-mono); font-size: 11px; font-weight: 600;
   letter-spacing: .07em; text-transform: uppercase; color: #9A8E78; }
 .instant-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border: 0; border-radius: 12px;
   background: transparent; cursor: pointer; text-align: left; font-family: inherit; color: #211E1E; }
 .instant-row.is-on { background: #F4F0E8; }
-.instant-row.is-ask.is-on { background: #F7F4EF; }
 .instant-ic { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 8px;
   background: #F7F4EF; color: #211E1E; border: 1px solid rgba(33,30,30,.12); }
 .instant-ic.is-ask { background: #F4F0E8; border-color: #211E1E; }
 .instant-ic.is-outage { background: #FFF4F2; color: #B92323; border-color: rgba(180,35,24,.35); }
-.instant-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.instant-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .instant-title { font-size: 14px; color: #211E1E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .instant-title b { font-weight: 800; }
 .instant-sub { font-size: 12px; color: #78684C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.instant-go { flex: none; display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono);
-  font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: #9A8E78; opacity: 0; transition: opacity .12s ease; }
-.instant-row.is-on .instant-go { opacity: 1; color: #211E1E; }
-.instant-row.is-app .instant-go { opacity: 1; padding: 4px 8px; border-radius: 999px; background: #211E1E; color: #FFFFFF; }
+.instant-sub.is-preview { font-size: 13px; color: #4A3F2E; }
+.instant-row.is-on .instant-sub.is-preview { color: #211E1E; }
+.instant-go { flex: none; display: inline-flex; align-items: center; gap: 4px; font: 600 12px/1 'Archivo', sans-serif;
+  color: #211E1E; opacity: 0; transition: opacity .1s linear; }
+.instant-row.is-on .instant-go { opacity: 1; }
 .instant-kbd { flex: none; font-size: 12px; color: #9A8E78; border: 1px solid rgba(33,30,30,.2); border-radius: 4px; padding: 0 8px; }
-.instant-foot { display: flex; gap: 16px; justify-content: flex-end; padding: 8px 12px 4px; margin-top: 4px; border-top: 1px solid #EFE8DA;
-  font-size: 11px; color: #9A8E78; }
-.instant-foot kbd { font-family: inherit; font-size: 11px; border: 1px solid rgba(33,30,30,.18); border-radius: 4px; padding: 0 4px; margin-right: 3px; background: #FFFFFF; }
-@media (max-width: 640px) { .instant-foot { display: none; } .instant-go { display: none; } .instant-row.is-app .instant-go { display: inline-flex; } }
+@media (max-width: 640px) { .instant-go { display: none; } .instant-row.is-app .instant-go { display: inline-flex; opacity: 1; } }
 
 /* ── Answer page ─────────────────────────────────────────────────────────── */
 .ask-page { background: var(--bg); min-height: 100%; }
@@ -4135,6 +4147,36 @@ body:has(.hc-tour.is-closing) .hc-note.is-tickets { opacity: 0; transition: opac
   outline: 2px solid var(--b-ink) !important; outline-offset: 2px !important; }
 @media (prefers-reduced-motion: reduce) { .btn-primary, .btn-outline, .hc-go, .hc-ghost, .tkt-life-btn, .kb-back-btn { transition: none !important; } }
 
+/* Ask box footer — one icon for screenshots, one quiet "Browse apps", and the
+   Ask button, which only arrives once there is something to send. */
+.hc-foot-left { gap: 4px; }
+.hc-foot .hc-shot { position: relative; width: 36px; padding: 0 !important; border-radius: 999px !important; color: var(--b-muted) !important; }
+.hc-foot .hc-shot svg { width: 18px; height: 18px; }
+/* "Browse apps": still a quiet ghost, just a touch clearer — ink label at
+   14px and slightly bigger app icons. */
+.hc-foot .hc-browse { border-radius: 999px !important; color: #211E1E !important; font: 600 14px/1 'Archivo', sans-serif !important; }
+.hc-browse .hc-tab-apps { margin-left: 8px; }
+.hc-foot .hc-browse .hc-tab-app { width: 22px; height: 22px; }
+.hc-foot .hc-browse .hc-tab-app.is-count { width: auto; min-width: 22px; }
+/* Tooltip for the icon-only screenshot button: quick, small, above it
+   (left-aligned — the box clips anything past its edge). */
+.hc-shot::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 8px); pointer-events: none;
+  padding: 4px 8px; border-radius: 8px; background: #211E1E; color: #FFFFFF; font: 500 12px/16px 'Archivo', sans-serif; white-space: nowrap;
+  opacity: 0; transition: opacity .1s linear; }
+.hc-shot:hover::after, .hc-shot:focus-visible::after { opacity: 1; transition-delay: .4s; }
+
+/* Ask: fades in with a 4px slide once there's something to send (~150ms,
+   decelerate), out faster; a slight press on click. */
+.hc-foot-right .hc-go { transition: opacity .14s linear, transform .18s cubic-bezier(.2,0,0,1), visibility 0s,
+    background-color .15s ease, border-color .15s ease, color .15s ease !important; }
+.hc-foot-right .hc-go.is-idle { opacity: 0 !important; visibility: hidden; pointer-events: none; transform: translateX(4px) !important;
+  transition: opacity .1s linear, transform .1s linear, visibility 0s .1s !important; }
+.hc-foot-right .hc-go:active:not(:disabled) { transform: scale(.98) !important; }
+@media (prefers-reduced-motion: reduce) {
+  .hc-foot-right .hc-go, .hc-shot::after { transition: none !important; }
+  .hc-foot-right .hc-go.is-idle { transform: none !important; }
+}
+
 /* Headline: the rotating team word in "How can ___ help?" */
 .hc-team { position: relative; display: inline-block; white-space: nowrap; text-align: left;
   transition: width .6s cubic-bezier(.22,1,.36,1); }
@@ -4271,3 +4313,22 @@ body:has(.hc-tour.is-closing) .hc-note.is-tickets { opacity: 0; transition: opac
 .rfp-hint.is-missing > span { flex: 1; }
 .rfp-hint-x { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: #78684C; cursor: pointer; }
 .rfp-hint-x:hover { background: #EFE8DA; color: #211E1E; }
+
+/* ── Home ⇄ answer morph (App#morph, View Transitions) ─────────────────────
+   Only while html.vt-ask is set: the Ask box and the answer's question share
+   one name, so the browser glides one into the other — the card shrinks up
+   into the heading (clipped, top-left anchored, never stretched) as the
+   heading fades in. The top bar holds still; the rest cross-fades, the new
+   page rising slightly. */
+.vt-ask .hc-shell, .vt-ask .ask-q { view-transition-name: ask-q; }
+.vt-ask .topnav { view-transition-name: topnav; }
+::view-transition-group(ask-q) { animation-duration: .36s; animation-timing-function: cubic-bezier(.2,0,0,1); overflow: clip; border-radius: 16px; }
+::view-transition-old(ask-q), ::view-transition-new(ask-q) { height: 100%; object-fit: none; object-position: left top; }
+::view-transition-old(ask-q) { animation: vtOut .24s cubic-bezier(.4,0,1,1) both; }
+::view-transition-new(ask-q) { animation: vtIn .18s linear .14s both; }
+::view-transition-group(topnav) { animation: none; }
+::view-transition-old(root) { animation: vtOut .14s linear both; }
+::view-transition-new(root) { animation: vtRise .28s cubic-bezier(.2,0,0,1) .08s both; }
+@keyframes vtOut { to { opacity: 0; } }
+@keyframes vtIn { from { opacity: 0; } }
+@keyframes vtRise { from { opacity: 0; transform: translateY(8px); } }
