@@ -1194,10 +1194,12 @@ function ticketTeamKey(t) {
   const hit = HELP_TEAMS.find((x) => x.prefix && num.startsWith(x.prefix + '-'));
   return hit ? hit.key : 'it';
 }
-// Which team's queue a catalog item goes to. The ticket system keeps the real
-// queue to itself (auto_assign_queue_id is admin-only), so: an explicit team
-// on the item if the module ever sends one (team / team_key / queue_team),
-// else IT.
+// Which team's queue a catalog item goes to. The ticket system routes each
+// item itself (item → category → portal default queue) and keeps the queue id
+// to itself; it sends the queue's name and ticket prefix (`queue_name`,
+// `queue_prefix`, ticket-module #563) so the request page can say who gets it.
+// People Ops is HR here; Finance Support is Finance ("Finance IT" — Finance's
+// own apps — stays IT). An explicit team on the item wins; nothing → IT.
 function catalogItemTeam(item) {
   if (!item) return 'it';
   const norm = (v) => String(v || '').trim().toLowerCase();
@@ -1207,9 +1209,10 @@ function catalogItemTeam(item) {
       || explicit.startsWith(norm(t.label) + ' '));
     if (hit) return hit.key;
   }
-  // No guessing from the category: the module routes each item itself (item
-  // → category → portal queue) and a "Finance" category can hold IT-handled
-  // apps. Until the module sends the item's team, it reads as IT.
+  const prefix = norm(item.queue_prefix);
+  const name = norm(item.queue_name);
+  if (prefix === 'hr' || /\b(people|hr|human resources)\b/.test(name)) return 'hr';
+  if (/\bfinance\b/.test(name) && !/\bit\b/.test(name)) return 'finance';
   return 'it';
 }
 // "Goes to" — the team a request lands with, as one summary-card row.
