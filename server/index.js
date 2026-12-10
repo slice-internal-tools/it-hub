@@ -201,6 +201,14 @@ async function ticketModuleFetch(method, subPath, body) {
   return { ok: upstream.ok, status: upstream.status, data };
 }
 
+// Who is making a change, so the ticket's activity log reads "Jane Doe via
+// Help" rather than just "Help". The ticket module only believes this because
+// the call arrives through the hub's inter-module proxy after we've checked
+// the user is party to the ticket (readOwnTicket); a bare key can't use it.
+function actingUser(u) {
+  return { id: String(u.id), name: u.name || u.email || '' };
+}
+
 // Map a thrown helper/network error onto a response: 503 when we're not paired,
 // 502 for anything else (ticket module unreachable / returned non-JSON).
 function ticketProxyError(res, err, label) {
@@ -718,7 +726,7 @@ app.post('/api/tickets/:id/status', requireSliceUser, async (req, res) => {
   try {
     const own = await readOwnTicket(u, req.params.id);
     if (own.error) return res.status(own.status).json({ error: own.error });
-    const { ok, status, data } = await ticketModuleFetch('PATCH', `/tickets/${encodeURIComponent(req.params.id)}`, { status: target });
+    const { ok, status, data } = await ticketModuleFetch('PATCH', `/tickets/${encodeURIComponent(req.params.id)}`, { status: target, acting_user: actingUser(u) });
     if (!ok || data.status === 'rejected' || data.status === 'error') {
       return res.status(ok ? 400 : status).json({ error: data.error || `Ticket service returned ${status}` });
     }
@@ -744,7 +752,7 @@ app.post('/api/tickets/:id/priority', requireSliceUser, async (req, res) => {
   try {
     const own = await readOwnTicket(u, req.params.id);
     if (own.error) return res.status(own.status).json({ error: own.error });
-    const { ok, status, data } = await ticketModuleFetch('PATCH', `/tickets/${encodeURIComponent(req.params.id)}`, { priority });
+    const { ok, status, data } = await ticketModuleFetch('PATCH', `/tickets/${encodeURIComponent(req.params.id)}`, { priority, acting_user: actingUser(u) });
     if (!ok || data.status === 'rejected' || data.status === 'error') {
       return res.status(ok ? 400 : status).json({ error: data.error || `Ticket service returned ${status}` });
     }
